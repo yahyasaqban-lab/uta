@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Uta v3 — AI Coding Agent Platform
+Uta v6 — AI Coding Agent Platform (Cursor + Gemini fusion)
 
 Usage:
   uta "task"                            Run a task
+  uta --tui                             Terminal UI (Cursor-style IDE)
   uta -i                                Interactive mode
   uta --daemon                          Start background daemon
   uta --send "task"                     Send task to running daemon
@@ -13,6 +14,10 @@ Usage:
   uta --telegram                        Start Telegram bot
   uta -C /path                          Set working directory
   uta --model gpt-4o --provider openai  Override model/provider
+  uta --gemini-ping                     Test Gemini API connection
+  uta --gemini-free <prompt>            Route through Gemini free tier
+  uta --diff <file_a> <file_b>          Show side-by-side diff
+  uta --magic-doc-scan <dir>            Scan for MAGIC DOC files
 
 Full docs: https://github.com/yahyasaqban-lab/uta
 """
@@ -77,10 +82,17 @@ def main():
     p.add_argument("--orchestrate", help="Run multi-agent orchestration (JSON spec file)",
                    metavar="SPEC_FILE")
 
+    # V6 new features
+    p.add_argument("--tui", action="store_true", help="Terminal UI (Cursor-style IDE)")
+    p.add_argument("--gemini-ping", action="store_true", help="Test Gemini API connection")
+    p.add_argument("--gemini-free", help="Route through Gemini free tier", metavar="PROMPT")
+    p.add_argument("--diff", nargs=2, metavar=("FILE_A", "FILE_B"), help="Show side-by-side diff")
+    p.add_argument("--magic-doc-scan", help="Scan directory for MAGIC DOC files", metavar="DIR")
+
     a = p.parse_args()
 
     if a.version:
-        print("Uta v3.5 — AI Coding Agent Platform"); return
+        print("Uta v6 — AI Coding Agent Platform"); return
 
     cwd = Path(a.cwd).resolve() if a.cwd else Path.cwd()
     mode = a.mode or os.environ.get("UTA_MODE", "ask")
@@ -137,7 +149,57 @@ def main():
         # Save result to file for long outputs
         return
 
-    # ── Chat Commands ──
+    # ── V6: TUI (Cursor-style IDE) ──
+
+    if a.tui:
+        from tui import run_tui
+        print("🐉 Uta v6 — Terminal UI")
+        run_tui(cwd=str(cwd))
+        return
+
+    # ── V6: Gemini Commands ──
+
+    if a.gemini_ping:
+        from services.gemini import check_gemini_key
+        ok = check_gemini_key()
+        print("✅ Gemini API: connected" if ok else "❌ Gemini API: not configured")
+        return
+
+    if a.gemini_free:
+        from services.gemini import FreeTierRouter, GeminiClient
+        gem = GeminiClient()
+        router = FreeTierRouter(gem)
+        result, route = router.route(a.gemini_free)
+        print(f"[{route}] {result}")
+        return
+
+    # ── V6: Diff ──
+
+    if a.diff:
+        file_a, file_b = a.diff
+        from tools.diff_view import file_diff
+        print(file_diff(file_a, file_b))
+        return
+
+    # ── V6: Magic Doc Scan ──
+
+    if a.magic_doc_scan:
+        from magic_docs import MagicDocs
+        from forked_agent import ForkedAgentManager
+        from memory import Memory
+        from core import Agent
+        cfg = Config(cwd)
+        mem = Memory(cfg)
+        fm = ForkedAgentManager(Agent, cfg, cwd)
+        md = MagicDocs(fm.get("magic-docs"), mem)
+        found = md.scan_for_magic_docs(a.magic_doc_scan)
+        if found:
+            print(f"📖 Found {len(found)} MAGIC DOC files:")
+            for e in found:
+                print(f"  📄 {e['title']} @ {e['path']}")
+        else:
+            print("No MAGIC DOC files found.")
+        return
 
     if a.serve:
         port = a.port or 9090
