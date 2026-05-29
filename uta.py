@@ -17,7 +17,7 @@ Usage:
 Full docs: https://github.com/yahyasaqban-lab/uta
 """
 
-import os, sys
+import os, sys, subprocess, re
 from pathlib import Path
 
 # Add uta directory to path
@@ -55,6 +55,11 @@ def main():
     # Chat
     p.add_argument("--chat", action="store_true", help="Interactive chat (connects to daemon)")
     p.add_argument("--telegram", action="store_true", help="Start Telegram bot")
+    p.add_argument("--serve", action="store_true", help="Start web dashboard")
+    p.add_argument("--port", type=int, default=9090, help="Dashboard port (default: 9090)")
+    p.add_argument("--discord", action="store_true", help="Start Discord bot")
+    p.add_argument("--review-pr", help="Review a GitHub PR: https://github.com/owner/repo/pull/N")
+    p.add_argument("--review-watch", nargs="*", metavar="owner/repo", help="Watch repos for new PRs (auto-review)")
 
     # Queue
     p.add_argument("--queue", action="store_true", help="Show task queue")
@@ -134,6 +139,23 @@ def main():
 
     # ── Chat Commands ──
 
+    if a.serve:
+        port = a.port or 9090
+        sys.path.insert(0, str(UTA_DIR / "ui"))
+        from ui.server import run
+        print(f"🌐 Starting Uta Dashboard...")
+        # Start daemon automatically if not running
+        from ipc import DaemonClient
+        if not DaemonClient().is_running():
+            print("   Daemon not running, starting automatically...")
+            import threading
+            from daemon import start_daemon
+            dt = threading.Thread(target=start_daemon, args=(cwd,), daemon=True)
+            dt.start()
+            import time; time.sleep(3)
+        run(port=port)
+        return
+
     if a.chat:
         from ipc import DaemonClient
         client = DaemonClient()
@@ -160,6 +182,45 @@ def main():
         from chat import TelegramAdapter
         adapter = TelegramAdapter()
         adapter.run_forever()
+        return
+
+    if a.discord:
+        from tools.discord_bot import DiscordAdapter
+        adapter = DiscordAdapter()
+        adapter.run_forever()
+        return
+
+    if a.review_pr:
+        from tools.code_review import CodeReviewer
+        cfg = Config(cwd)
+        reviewer = CodeReviewer(cwd=cwd, cfg=cfg)
+        result = reviewer.review_pr(a.review_pr)
+        if "error" in result:
+            print(f"❌ {result['error']}")
+        else:
+            print(f"\n🔍 Review for: {result.get('pr_title', 'PR')}")
+            print(f"   Score: {result.get('score', '?')}/10")
+            print(f"\n{result.get('review', '')[:2000]}")
+        return
+
+    if a.review_watch is not None:
+        repos = a.review_watch or []
+        if not repos:
+            # Try to detect from git remote
+            r = subprocess.run(["git", "remote", "get-url", "origin"],
+                              capture_output=True, text=True, timeout=5, cwd=cwd)
+            url = r.stdout.strip()
+            m = re.search(r'github\.com[:/]([^/]+/[^/.]+)', url)
+            if m:
+                repos = [m.group(1)]
+                print(f"   Detected repo: {repos[0]}")
+        if not repos:
+            print("❌ No repos specified. Usage: uta --review-watch owner/repo")
+            return
+        from tools.code_review import CodeReviewer
+        cfg = Config(cwd)
+        reviewer = CodeReviewer(cwd=cwd, cfg=cfg)
+        reviewer.watch_prs(repos)
         return
 
     # ── Queue Commands ──
