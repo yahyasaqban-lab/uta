@@ -3,214 +3,262 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Uta Dashboard</title>
+<title>Uta // MATRIX</title>
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
 *{margin:0;padding:0;box-sizing:border-box}
-:root{--bg:#0d1117;--surface:#161b22;--border:#30363d;--text:#c9d1d9;--text-dim:#8b949e;--accent:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#d29922;--font:'SF Mono','Fira Code','Cascadia Code',monospace}
-body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;height:100vh;overflow:hidden}
-.layout{display:grid;grid-template-columns:1fr 380px;height:100vh;gap:0}
-.panel{background:var(--surface);border-right:1px solid var(--border);overflow:hidden;display:flex;flex-direction:column}
-.sidebar{background:var(--bg);overflow-y:auto;display:flex;flex-direction:column}
+:root{
+  --bg:#000;--surface:#0a0a0a;--border:#003300;--text:#00ff41;
+  --text-dim:#008800;--accent:#00ff41;--glow:#00ff41;
+  --green:#00ff41;--red:#ff0044;--yellow:#ffff00;
+  --font:'Share Tech Mono','Courier New',monospace;
+}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;height:100vh;overflow:hidden;text-shadow:0 0 5px var(--glow)}
+.layout{display:grid;grid-template-columns:1fr 360px;height:100vh;gap:0;position:relative;z-index:1}
+
+/* ── Matrix Rain Canvas ── */
+#matrix-canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;opacity:.3;pointer-events:none}
+/* CRT scan lines */
+body::after{content:'';position:fixed;top:0;left:0;width:100%;height:100%;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,255,65,.03) 2px,rgba(0,255,65,.03) 4px);
+  pointer-events:none;z-index:2}
+
+.panel{background:rgba(0,0,0,.85);border-right:1px solid var(--border);overflow:hidden;display:flex;flex-direction:column}
+.sidebar{background:rgba(0,0,0,.9);overflow-y:auto;display:flex;flex-direction:column}
 
 /* Header */
-.header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-shrink:0}
-.header h1{font-size:15px;font-weight:600}
-.badge{font-size:10px;padding:2px 8px;border-radius:10px;background:var(--accent);color:#fff}
-.status-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.status-dot.on{background:var(--green);box-shadow:0 0 6px var(--green)}
-.status-dot.off{background:var(--red)}
+.header{padding:12px 16px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:12px;flex-shrink:0;
+  background:linear-gradient(180deg,rgba(0,255,65,.05),transparent)}
+.header h1{font-size:14px;font-weight:400;letter-spacing:3px;text-transform:uppercase}
+.header h1 .blink{animation:blink 1s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+.badge{font-size:10px;padding:2px 8px;border:1px solid var(--border);color:var(--text-dim);letter-spacing:1px}
+.status-dot{width:7px;height:7px;border-radius:0;display:inline-block;transform:rotate(45deg)}
+.status-dot.on{background:var(--green);box-shadow:0 0 8px var(--green),0 0 16px var(--green)}
+.status-dot.off{background:var(--red);box-shadow:0 0 8px var(--red)}
 
 /* Chat */
-.chat-area{flex:1;overflow-y:auto;padding:16px}
+.chat-area{flex:1;overflow-y:auto;padding:12px 16px}
 .msg{margin-bottom:12px;opacity:0;animation:fadeIn .3s forwards}
 .msg.user{text-align:right}
-.msg .bubble{display:inline-block;max-width:85%;padding:8px 12px;border-radius:8px;line-height:1.5;text-align:left;white-space:pre-wrap;word-break:break-word}
-.msg.user .bubble{background:var(--accent);color:#fff;border-bottom-right-radius:2px}
-.msg.assistant .bubble{background:var(--surface);border:1px solid var(--border);border-bottom-left-radius:2px}
-.msg .time{font-size:10px;color:var(--text-dim);margin-top:4px}
+.msg .bubble{display:inline-block;max-width:85%;padding:8px 12px;border:1px solid var(--border);line-height:1.5;text-align:left;white-space:pre-wrap;word-break:break-word}
+.msg.user .bubble{border-color:var(--accent);background:rgba(0,255,65,.05)}
+.msg.assistant .bubble{border-color:var(--border);background:rgba(0,255,65,.02)}
+.msg.system .bubble{border-color:var(--yellow);color:var(--yellow);font-style:italic;background:rgba(255,255,0,.03)}
+.msg .time{font-size:9px;color:var(--text-dim);margin-top:4px;letter-spacing:1px}
 .msg.user .time{text-align:right}
-.typing{padding:8px 16px;color:var(--text-dim);font-style:italic;display:none}
-.typing.active{display:block}
+.typing{padding:8px 16px;color:var(--text-dim);display:none;letter-spacing:2px}
+.typing.active{display:block;animation:pulse 1.5s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
 @keyframes fadeIn{to{opacity:1}}
 
-/* Input */
-.input-area{padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;flex-shrink:0}
-.input-area textarea{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font);font-size:13px;resize:none;outline:none;min-height:38px;max-height:120px}
-.input-area textarea:focus{border-color:var(--accent)}
-.input-area button{background:var(--accent);color:#fff;border:none;border-radius:6px;padding:8px 16px;cursor:pointer;font-family:var(--font);font-size:13px}
-.input-area button:hover{filter:brightness(1.1)}
-.input-area button:disabled{opacity:.5;cursor:not-allowed}
+/* Input area */
+.input-area{padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;flex-shrink:0;
+  background:linear-gradient(0deg,rgba(0,255,65,.03),transparent)}
+.input-area textarea{flex:1;background:#000;border:1px solid var(--border);color:var(--text);
+  padding:8px 12px;font-family:var(--font);font-size:13px;resize:none;outline:none;min-height:36px;max-height:120px}
+.input-area textarea:focus{border-color:var(--accent);box-shadow:0 0 8px rgba(0,255,65,.2)}
+.input-area textarea::placeholder{color:var(--text-dim)}
+.input-area button{background:#000;color:var(--accent);border:1px solid var(--accent);
+  padding:8px 16px;cursor:pointer;font-family:var(--font);font-size:12px;text-transform:uppercase;letter-spacing:2px}
+.input-area button:hover{background:rgba(0,255,65,.1);box-shadow:0 0 12px rgba(0,255,65,.3)}
+.input-area button:disabled{opacity:.3;cursor:not-allowed}
 
-/* Sidebar sections */
-.section{padding:12px 16px;border-bottom:1px solid var(--border)}
-.section h3{font-size:11px;text-transform:uppercase;color:var(--text-dim);letter-spacing:1px;margin-bottom:8px}
-.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.stat{background:var(--surface);padding:8px 12px;border-radius:6px;border:1px solid var(--border)}
-.stat .label{font-size:10px;color:var(--text-dim)}
-.stat .value{font-size:16px;font-weight:600;margin-top:2px}
+/* Sidebar */
+.section{padding:10px 14px;border-bottom:1px solid var(--border)}
+.section h3{font-size:10px;text-transform:uppercase;color:var(--text-dim);letter-spacing:2px;margin-bottom:6px;
+  border-bottom:1px solid var(--border);padding-bottom:4px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.stat{background:rgba(0,255,65,.02);padding:6px 10px;border:1px solid var(--border)}
+.stat .label{font-size:9px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px}
+.stat .value{font-size:15px;margin-top:1px;text-shadow:0 0 8px currentColor}
 .stat .value.green{color:var(--green)}
 .stat .value.red{color:var(--red)}
 .stat .value.yellow{color:var(--yellow)}
-.stat .value.blue{color:var(--accent)}
+.stat .value.blue{color:var(--green)} /* matrix blue = green */
 
-/* Task list */
-.task-item{padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;display:flex;gap:6px;align-items:start}
-.task-item .status-badge{font-size:9px;padding:1px 5px;border-radius:4px;white-space:nowrap;margin-top:1px}
-.status-badge.queued{background:#21262d;color:var(--text-dim)}
-.status-badge.running{background:var(--yellow);color:#000}
-.status-badge.completed{background:var(--green);color:#000}
-.status-badge.failed{background:var(--red);color:#fff}
+.task-item{padding:5px 0;border-bottom:1px solid rgba(0,255,65,.1);font-size:11px;display:flex;gap:5px;align-items:start}
+.task-item .status-badge{font-size:8px;padding:1px 4px;border:1px solid var(--border);white-space:nowrap;margin-top:1px}
+.status-badge.queued{border-color:var(--text-dim);color:var(--text-dim)}
+.status-badge.running{border-color:var(--yellow);color:var(--yellow);animation:blink 1s step-end infinite}
+.status-badge.completed{border-color:var(--green);color:var(--green)}
+.status-badge.failed{border-color:var(--red);color:var(--red)}
 
-/* Watcher */
-.watcher-item{padding:6px 0;font-size:11px;display:flex;justify-content:space-between;align-items:center}
+.watcher-item{padding:4px 0;font-size:10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(0,255,65,.05)}
 
 /* Scrollbar */
-::-webkit-scrollbar{width:6px}
-::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:#000}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:0}
 ::-webkit-scrollbar-thumb:hover{background:var(--text-dim)}
 </style>
 </head>
 <body>
+<canvas id="matrix-canvas"></canvas>
+
 <div class="layout">
   <div class="panel">
     <div class="header">
       <span class="status-dot" id="statusDot"></span>
-      <h1>Uta</h1>
-      <span class="badge" id="modelBadge">v3.5</span>
+      <h1>&gt;&gt; UTA_AGENT<span class="blink">_</span></h1>
+      <span class="badge" id="modelBadge">v4.0</span>
       <span style="flex:1"></span>
-      <span id="uptime" style="color:var(--text-dim);font-size:11px"></span>
+      <span id="uptime" style="color:var(--text-dim);font-size:10px;letter-spacing:1px"></span>
     </div>
     <div class="chat-area" id="chat"></div>
-    <div class="typing" id="typing">Uta is thinking...</div>
+    <div class="typing" id="typing">&gt;&gt; processing...</div>
     <div class="input-area">
-      <textarea id="input" rows="1" placeholder="Ask Uta to do something..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send()}"></textarea>
-      <button id="sendBtn" onclick="send()">Send</button>
+      <textarea id="input" rows="1" placeholder="> enter command..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send()}"></textarea>
+      <button id="sendBtn" onclick="send()">[EXEC]</button>
     </div>
   </div>
   <div class="sidebar">
     <div class="section">
-      <h3>Daemon</h3>
+      <h3>&gt; SYSTEM</h3>
       <div class="stat-grid">
-        <div class="stat"><div class="label">Status</div><div class="value" id="daemonStatus">—</div></div>
-        <div class="stat"><div class="label">Tasks</div><div class="value" id="taskCount">—</div></div>
-        <div class="stat"><div class="label">Model</div><div class="value blue" id="daemonModel">—</div></div>
-        <div class="stat"><div class="label">Uptime</div><div class="value" id="daemonUptime">—</div></div>
+        <div class="stat"><div class="label">status</div><div class="value" id="daemonStatus">—</div></div>
+        <div class="stat"><div class="label">tasks</div><div class="value" id="taskCount">—</div></div>
+        <div class="stat"><div class="label">model</div><div class="value green" id="daemonModel">—</div></div>
+        <div class="stat"><div class="label">uptime</div><div class="value" id="daemonUptime">—</div></div>
       </div>
     </div>
     <div class="section">
-      <h3>Queue</h3>
-      <div style="display:flex;gap:8px;margin-bottom:8px;font-size:11px">
-        <span>📋 <span id="qTotal">0</span></span>
-        <span style="color:var(--yellow)">⏳ <span id="qRunning">0</span></span>
-        <span style="color:var(--green)">✅ <span id="qDone">0</span></span>
-        <span style="color:var(--red)">❌ <span id="qFailed">0</span></span>
+      <h3>&gt; QUEUE</h3>
+      <div style="display:flex;gap:10px;margin-bottom:6px;font-size:10px;letter-spacing:1px">
+        <span>Σ <span id="qTotal">0</span></span>
+        <span style="color:var(--yellow)">▶ <span id="qRunning">0</span></span>
+        <span style="color:var(--green)">✓ <span id="qDone">0</span></span>
+        <span style="color:var(--red)">✕ <span id="qFailed">0</span></span>
       </div>
       <div id="taskList"></div>
     </div>
     <div class="section">
-      <h3>Watchers</h3>
+      <h3>&gt; WATCHERS</h3>
       <div id="watcherList"></div>
     </div>
   </div>
 </div>
 
 <script>
-let ws = null;
-let chatEl = document.getElementById('chat');
-let inputEl = document.getElementById('input');
-let typingEl = document.getElementById('typing');
+// ── Matrix Rain ──
+const canvas = document.getElementById('matrix-canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
 
-function connect() {
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}/ws`);
-  ws.onopen = () => { addMsg('system', 'Connected to Uta daemon'); refresh(); };
-  ws.onclose = () => { setTimeout(connect, 3000); };
-  ws.onmessage = (e) => {
-    const data = JSON.parse(e.data);
-    if (data.type === 'result') {
+const chars = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789ABCDEF';
+const fontSize = 14;
+const columns = Math.floor(canvas.width / fontSize);
+const drops = Array(columns).fill(1);
+
+function drawMatrix() {
+  ctx.fillStyle = 'rgba(0,0,0,.05)';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = '#00ff41';
+  ctx.font = fontSize + 'px monospace';
+  for(let i=0;i<drops.length;i++){
+    const text = chars[Math.floor(Math.random()*chars.length)];
+    ctx.fillStyle = Math.random()>.95 ? '#00ff41' : 'rgba(0,255,65,.5)';
+    ctx.fillText(text,i*fontSize,drops[i]*fontSize);
+    if(drops[i]*fontSize > canvas.height && Math.random()>.975) drops[i]=0;
+    drops[i]++;
+  }
+}
+setInterval(drawMatrix,50);
+window.addEventListener('resize',()=>{
+  canvas.width=window.innerWidth;
+  canvas.height=window.innerHeight;
+});
+
+// ── Uta Chat ──
+let ws=null;
+let chatEl=document.getElementById('chat');
+let inputEl=document.getElementById('input');
+let typingEl=document.getElementById('typing');
+
+function connect(){
+  const proto=location.protocol==='https:'?'wss:':'ws:';
+  ws=new WebSocket(`${proto}//${location.host}/ws`);
+  ws.onopen=()=>{addMsg('system','// connection established');refresh()};
+  ws.onclose=()=>{setTimeout(connect,3000)};
+  ws.onmessage=e=>{
+    const d=JSON.parse(e.data);
+    if(d.type==='result'){
       typingEl.classList.remove('active');
-      addMsg('assistant', data.content);
-      document.getElementById('sendBtn').disabled = false;
-    } else if (data.type === 'status') {
-      updateStatus(data);
-    } else if (data.type === 'error') {
+      addMsg('assistant',d.content);
+      document.getElementById('sendBtn').disabled=false;
+    }else if(d.type==='status'){
+      updateStatus(d);
+    }else if(d.type==='error'){
       typingEl.classList.remove('active');
-      addMsg('system', '⚠️ ' + data.message);
-      document.getElementById('sendBtn').disabled = false;
+      addMsg('system','// ERROR: '+d.message);
+      document.getElementById('sendBtn').disabled=false;
     }
   };
 }
 
-function addMsg(role, content) {
-  const div = document.createElement('div');
-  div.className = `msg ${role}`;
-  const time = new Date().toLocaleTimeString();
-  div.innerHTML = `<div class="bubble">${escapeHtml(content)}</div><div class="time">${time}</div>`;
+function addMsg(role,content){
+  const div=document.createElement('div');
+  div.className=`msg ${role}`;
+  const t=new Date().toLocaleTimeString();
+  div.innerHTML=`<div class="bubble">${escapeHtml(content)}</div><div class="time">[${t}]</div>`;
   chatEl.appendChild(div);
-  chatEl.scrollTop = chatEl.scrollHeight;
+  chatEl.scrollTop=chatEl.scrollHeight;
 }
 
-function escapeHtml(s) {
+function escapeHtml(s){
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
 }
 
-function send() {
-  const text = inputEl.value.trim();
-  if (!text || !ws) return;
-  addMsg('user', text);
-  inputEl.value = '';
+function send(){
+  const text=inputEl.value.trim();
+  if(!text||!ws)return;
+  addMsg('user','> '+text);
+  inputEl.value='';
   typingEl.classList.add('active');
-  document.getElementById('sendBtn').disabled = true;
-  ws.send(JSON.stringify({type: 'task', goal: text}));
-  inputEl.style.height = 'auto';
+  document.getElementById('sendBtn').disabled=true;
+  ws.send(JSON.stringify({type:'task',goal:text}));
+  inputEl.style.height='auto';
 }
 
-// Auto-resize input
-inputEl.addEventListener('input', () => {
-  inputEl.style.height = 'auto';
-  inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+inputEl.addEventListener('input',()=>{
+  inputEl.style.height='auto';
+  inputEl.style.height=Math.min(inputEl.scrollHeight,120)+'px';
 });
 
-function updateStatus(data) {
-  document.getElementById('statusDot').className = 'status-dot ' + (data.daemon ? 'on' : 'off');
-  document.getElementById('daemonStatus').textContent = data.daemon ? 'Running' : 'Offline';
-  document.getElementById('daemonStatus').className = 'value ' + (data.daemon ? 'green' : 'red');
-  document.getElementById('taskCount').textContent = data.tasks || 0;
-  document.getElementById('daemonModel').textContent = data.model || '—';
-  document.getElementById('daemonUptime').textContent = data.uptime || '—';
-  document.getElementById('modelBadge').textContent = data.model || 'v3.5';
+function updateStatus(d){
+  document.getElementById('statusDot').className='status-dot '+(d.daemon?'on':'off');
+  document.getElementById('daemonStatus').textContent=d.daemon?'ACTIVE':'OFFLINE';
+  document.getElementById('daemonStatus').className='value '+(d.daemon?'green':'red');
+  document.getElementById('taskCount').textContent=d.tasks||0;
+  document.getElementById('daemonModel').textContent=d.model||'—';
+  document.getElementById('daemonUptime').textContent=d.uptime||'—';
+  document.getElementById('modelBadge').textContent=d.model||'v4.0';
 }
 
-async function refresh() {
-  try {
-    // Status
-    const status = await (await fetch('/api/status')).json();
-    updateStatus(status);
-
-    // Queue
-    const queue = await (await fetch('/api/queue')).json();
-    document.getElementById('qTotal').textContent = Object.values(queue.stats).reduce((a,b)=>a+b,0);
-    document.getElementById('qRunning').textContent = queue.stats.running||0;
-    document.getElementById('qDone').textContent = queue.stats.completed||0;
-    document.getElementById('qFailed').textContent = queue.stats.failed||0;
-    const tl = document.getElementById('taskList');
-    tl.innerHTML = queue.tasks.slice(0,8).map(t =>
+async function refresh(){
+  try{
+    const s=await(await fetch('/api/status')).json();
+    updateStatus(s);
+    const q=await(await fetch('/api/queue')).json();
+    document.getElementById('qTotal').textContent=Object.values(q.stats).reduce((a,b)=>a+b,0);
+    document.getElementById('qRunning').textContent=q.stats.running||0;
+    document.getElementById('qDone').textContent=q.stats.completed||0;
+    document.getElementById('qFailed').textContent=q.stats.failed||0;
+    const tl=document.getElementById('taskList');
+    tl.innerHTML=q.tasks.slice(0,8).map(t=>
       `<div class="task-item"><span class="status-badge ${t.status}">${t.status}</span><span>${escapeHtml(t.goal.substring(0,60))}</span></div>`
-    ).join('') || '<div style="color:var(--text-dim);font-size:11px">No tasks</div>';
-
-    // Watchers
-    const watch = await (await fetch('/api/watchers')).json();
-    const wl = document.getElementById('watcherList');
-    wl.innerHTML = watch.watchers.map(w =>
-      `<div class="watcher-item"><span>👀 ${escapeHtml(w.name)}</span><span style="color:var(--text-dim)">${w.watch_type}</span></div>`
-    ).join('') || '<div style="color:var(--text-dim);font-size:11px">No watchers</div>';
-
-  } catch(e) { /* daemon might be offline */ }
+    ).join('')||'<div style="color:var(--text-dim);font-size:10px">// empty</div>';
+    const w=await(await fetch('/api/watchers')).json();
+    const wl=document.getElementById('watcherList');
+    wl.innerHTML=w.watchers.map(w=>
+      `<div class="watcher-item"><span>${escapeHtml(w.name)}</span><span style="color:var(--text-dim)">${w.watch_type}</span></div>`
+    ).join('')||'<div style="color:var(--text-dim);font-size:10px">// none</div>';
+  }catch(e){}
 }
 
-// Auto-refresh every 5s
-setInterval(refresh, 5000);
+setInterval(refresh,5000);
 connect();
 refresh();
 </script>
