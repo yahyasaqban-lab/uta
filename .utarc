@@ -1,0 +1,10 @@
+# Uta project config
+{
+  "settings": {
+    "model": "deepseek-v4-flash",
+    "provider": "deepseek",
+    "file_history": true,
+    "compact_threshold": 60000,
+    "temperature": 0.3
+  }
+}
