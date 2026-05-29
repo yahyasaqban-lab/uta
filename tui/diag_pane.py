@@ -1,17 +1,26 @@
-"""Uta v6 — TUI: Diagnostics Pane
+"""
+Uta v6 — Diagnostics Pane (Redesigned)
 
-LSP diagnostics, errors, and warnings display.
+Bottom panel diagnostics with severity icons and clickable locations.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from textual.widgets import Static, ListView, ListItem, Label
 from textual.containers import Vertical
-from rich.text import Text as RichText
 
 
 class DiagnosticsPane(Vertical):
     """Bottom pane showing LSP diagnostics and messages."""
+
+    SEV_ICONS = {
+        "error": ("🔴", "error"),
+        "warning": ("🟡", "warning"),
+        "info": ("🔵", "info"),
+        "hint": ("🟢", "hint"),
+    }
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -22,42 +31,25 @@ class DiagnosticsPane(Vertical):
         yield ListView(id="diag-list")
 
     def add_diagnostic(self, severity: str, message: str, file: str = "", line: int = 0):
-        """Add a diagnostic entry."""
-        sev_map = {
-            "error": ("🔴", "error"),
-            "warning": ("🟡", "warning"),
-            "info": ("🔵", "info"),
-            "hint": ("🟢", "hint"),
-        }
-        icon, cls = sev_map.get(severity.lower(), ("⚪", "info"))
+        icon, cls = self.SEV_ICONS.get(severity.lower(), ("⚪", "info"))
         loc = f"{Path(file).name}:{line}" if file else ""
         text = f"{icon} [{cls}] {loc} {message}" if loc else f"{icon} {message}"
 
         self._diagnostics.append({
-            "severity": severity,
-            "message": message,
-            "file": file,
-            "line": line,
+            "severity": severity, "message": message,
+            "file": file, "line": line,
         })
 
         lv = self.query_one("#diag-list", ListView)
         lv.append(ListItem(Label(text)))
-
-        # Update count
-        errors = sum(1 for d in self._diagnostics if d["severity"] == "error")
-        warnings = sum(1 for d in self._diagnostics if d["severity"] == "warning")
-        header = f"🔍 Diagnostics ({len(self._diagnostics)} — {errors} errors, {warnings} warnings)"
-        self.query_one("#diag-header", Static).update(header)
+        self._update_header()
 
     def clear(self):
-        """Clear all diagnostics."""
         self._diagnostics.clear()
-        lv = self.query_one("#diag-list", ListView)
-        lv.clear()
+        self.query_one("#diag-list", ListView).clear()
         self.query_one("#diag-header", Static).update("🔍 Diagnostics (0)")
 
     def set_diagnostics(self, diagnostics: list[dict]):
-        """Replace all diagnostics (from LSP)."""
         self.clear()
         for d in diagnostics:
             self.add_diagnostic(
@@ -67,5 +59,8 @@ class DiagnosticsPane(Vertical):
                 d.get("line", 0),
             )
 
-
-from pathlib import Path
+    def _update_header(self):
+        errors = sum(1 for d in self._diagnostics if d["severity"] == "error")
+        warnings = sum(1 for d in self._diagnostics if d["severity"] == "warning")
+        header = f"🔍 Diagnostics ({len(self._diagnostics)} — {errors} ⚠️ {warnings})"
+        self.query_one("#diag-header", Static).update(header)

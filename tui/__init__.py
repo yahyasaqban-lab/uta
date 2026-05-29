@@ -1,7 +1,10 @@
-"""Uta v6 — TUI: Main Application
+"""
+Uta v6 — TUI: Main Application (Redesigned)
 
-Cross-platform terminal UI powered by Textual.
-Split-pane layout: FileTree | Content | Diagnostics
+Cursor/VSCode-inspired layout:
+  Activity Bar | Sidebar | Content Area
+                           | Bottom Panel
+                         Status Bar
 """
 
 from __future__ import annotations
@@ -18,84 +21,32 @@ UTA_DIR = Path(__file__).resolve().parent.parent
 if str(UTA_DIR) not in sys.path:
     sys.path.insert(0, str(UTA_DIR))
 
+from tui.activity_bar import ActivityBar
 from tui.chat_pane import ChatPane
 from tui.editor_pane import EditorPane
 from tui.diag_pane import DiagnosticsPane
 from tui.file_tree import FileTreePane
 from tui.status_bar import UtaStatusBar
+from tui.theme import THEME_CSS
 from config import Config
 
 
 class UtaTUI(App):
     """Uta Terminal UI — Cursor-inspired coding environment."""
 
-    CSS = """
-    Screen {
-        background: $surface;
-    }
-
-    #main-layout {
-        height: 1fr;
-    }
-
-    #file-tree {
-        width: 28;
-        min-width: 16;
-        max-width: 40;
-        border-right: solid $primary;
-        background: $panel;
-    }
-
-    #content-area {
-        width: 1fr;
-        height: 1fr;
-    }
-
-    #diag-pane {
-        height: 8;
-        min-height: 4;
-        max-height: 14;
-        border-top: solid $primary;
-        background: $panel;
-    }
-
-    #chat-pane {
-        height: 1fr;
-    }
-
-    ChatPane {
-        height: 1fr;
-    }
-
-    EditorPane {
-        height: 1fr;
-    }
-
-    DiagnosticsPane {
-        height: 1fr;
-    }
-
-    FileTreePane {
-        height: 1fr;
-    }
-
-    UtaStatusBar {
-        height: 1;
-        dock: bottom;
-    }
-    """
+    CSS = THEME_CSS
 
     BINDINGS = [
-        Binding("ctrl+p", "toggle_file_tree", "File Tree"),
-        Binding("ctrl+d", "toggle_diag_pane", "Diagnostics"),
-        Binding("ctrl+n", "new_file", "New File"),
-        Binding("ctrl+s", "save_file", "Save"),
-        Binding("ctrl+q", "quit", "Quit"),
-        Binding("escape", "focus_chat", "Chat"),
-        Binding("ctrl+e", "focus_editor", "Editor"),
-        Binding("f1", "show_help", "Help"),
-        Binding("tab", "focus_next", "Next Pane"),
-        Binding("shift+tab", "focus_previous", "Previous Pane"),
+        Binding("ctrl+p", "toggle_sidebar", "Explorer", key_display="^P"),
+        Binding("ctrl+d", "toggle_bottom", "Panel", key_display="^D"),
+        Binding("ctrl+n", "new_file", "New File", key_display="^N"),
+        Binding("ctrl+s", "save_file", "Save", key_display="^S"),
+        Binding("ctrl+q", "quit", "Quit", key_display="^Q"),
+        Binding("escape", "focus_chat", "Chat", key_display="Esc"),
+        Binding("ctrl+e", "focus_editor", "Editor", key_display="^E"),
+        Binding("f1", "show_help", "Help", key_display="F1"),
+        Binding("tab", "focus_next", "Next", key_display="Tab"),
+        Binding("shift+tab", "focus_previous", "Prev", key_display="S-Tab"),
     ]
 
     def __init__(self, cwd: str | None = None, cfg: Config | None = None):
@@ -103,118 +54,138 @@ class UtaTUI(App):
         self.cwd = Path(cwd or os.getcwd()).resolve()
         self.cfg = cfg or Config(self.cwd)
         self._current_file: str | None = None
-        self._file_tree_visible = True
-        self._diag_visible = True
-        self._mode = "chat"  # 'chat' or 'edit'
+        self._sidebar_visible = True
+        self._bottom_visible = True
+        self._mode = "chat"
 
     def compose(self) -> ComposeResult:
-        yield Header(show_clock=True)
-        with Horizontal(id="main-layout"):
-            if self._file_tree_visible:
-                yield FileTreePane(id="file-tree")
-            with Vertical(id="content-area"):
-                with TabbedContent(id="tabs", initial="chat-tab"):
-                    with TabPane("💬 Chat", id="chat-tab"):
-                        yield ChatPane(id="chat-pane")
-                    with TabPane("📝 Editor", id="editor-tab"):
-                        yield EditorPane(id="editor-pane")
-                if self._diag_visible:
-                    yield DiagnosticsPane(id="diag-pane")
+        # Activity Bar (leftmost strip)
+        yield ActivityBar(id="activity-bar")
+        # Sidebar (file tree / search)
+        with Vertical(id="sidebar"):
+            yield FileTreePane(id="file-tree")
+        # Main content area
+        with Vertical(id="content-area"):
+            with TabbedContent(id="tabs", initial="chat-tab"):
+                with TabPane("💬 Chat", id="chat-tab"):
+                    yield ChatPane(id="chat-pane")
+                with TabPane("📝 Editor", id="editor-tab"):
+                    yield EditorPane(id="editor-pane")
+            # Bottom panel (diagnostics/terminal/output)
+            with Vertical(id="bottom-panel"):
+                yield DiagnosticsPane(id="diag-pane")
+        # Status bar at bottom
         yield UtaStatusBar(id="status-bar")
 
     def on_mount(self) -> None:
         self.title = f"Uta v6 — {self.cwd.name}"
         self.sub_title = "AI Coding Environment"
-        q = self.query_one("#status-bar", UtaStatusBar)
-        q.set_mode("chat")
-        q.set_model(self.cfg.get("model", "deepseek-chat"))
+        
+        # Update status bar
+        sb = self.query_one("#status-bar", UtaStatusBar)
+        sb.set_model(self.cfg.get("model", "deepseek-chat"))
+        self._update_branch()
+
+        # Connect activity bar events
+        self.query_one("#activity-bar", ActivityBar)
+
+    def _update_branch(self):
+        try:
+            branch = os.popen("git rev-parse --abbrev-ref HEAD 2>/dev/null").read().strip()
+            if branch:
+                self.query_one("#sb-branch", Static).update(f"⎇ {branch}")
+        except Exception:
+            pass
 
     # ── Actions ──
 
-    def action_toggle_file_tree(self) -> None:
-        self._file_tree_visible = not self._file_tree_visible
-        ft = self.query_one("#file-tree")
-        ft.display = self._file_tree_visible
-        self.query_one("#status-bar", UtaStatusBar).update_status()
+    def action_toggle_sidebar(self) -> None:
+        self._sidebar_visible = not self._sidebar_visible
+        sb = self.query_one("#sidebar")
+        sb.display = self._sidebar_visible
 
-    def action_toggle_diag_pane(self) -> None:
-        self._diag_visible = not self._diag_visible
-        dp = self.query_one("#diag-pane")
-        dp.display = self._diag_visible
-        self.query_one("#status-bar", UtaStatusBar).update_status()
+    def action_toggle_bottom(self) -> None:
+        self._bottom_visible = not self._bottom_visible
+        bp = self.query_one("#bottom-panel")
+        bp.display = self._bottom_visible
 
     def action_new_file(self) -> None:
         editor = self.query_one("#editor-pane", EditorPane)
         editor.new_file()
+        self._switch_tab("editor-tab")
+        editor.focus()
 
     def action_save_file(self) -> None:
         editor = self.query_one("#editor-pane", EditorPane)
         editor.save_file()
 
     def action_focus_chat(self) -> None:
+        self._switch_tab("chat-tab")
         self.query_one("#chat-pane", ChatPane).focus()
 
     def action_focus_editor(self) -> None:
-        self.query_one("#tabs", TabbedContent).active = "editor-tab"
+        self._switch_tab("editor-tab")
         self.query_one("#editor-pane", EditorPane).focus()
 
     def action_show_help(self) -> None:
         self.push_screen(HelpScreen())
 
-    def _open_file(self, path: str) -> None:
-        """Open a file in the editor pane."""
-        self._current_file = path
+    def _switch_tab(self, tab_id: str):
         tabs = self.query_one("#tabs", TabbedContent)
-        tabs.active = "editor-tab"
+        tabs.active = tab_id
+
+    def _open_file(self, path: str) -> None:
+        self._current_file = path
+        self._switch_tab("editor-tab")
         editor = self.query_one("#editor-pane", EditorPane)
         editor.load_file(path)
         sb = self.query_one("#status-bar", UtaStatusBar)
         sb.set_file(path)
-        sb.update_status()
+        sb.set_position(1, 1)
 
     def _append_chat(self, sender: str, msg: str) -> None:
-        """Append a message to the chat pane."""
         chat = self.query_one("#chat-pane", ChatPane)
         chat.add_message(sender, msg)
 
     def _add_diagnostic(self, severity: str, msg: str, file: str = "", line: int = 0) -> None:
-        """Add a diagnostic message."""
         diag = self.query_one("#diag-pane", DiagnosticsPane)
         diag.add_diagnostic(severity, msg, file, line)
 
+    def _on_activity_changed(self, section: str):
+        """Handle activity bar section changes."""
+        if section == "files":
+            self._sidebar_visible = True
+            self.query_one("#sidebar").display = True
+        elif section == "chat":
+            self.action_focus_chat()
+        elif section == "search":
+            self.action_focus_editor()
+
+    def on_activity_bar_activity_changed(self, event: ActivityBar.ActivityChanged):
+        self._on_activity_changed(event.section)
+
+    def on_file_tree_pane_file_selected(self, event: FileTreePane.FileSelected):
+        self._open_file(event.path)
+
 
 class HelpScreen(Static):
-    """Help overlay screen."""
+    """Help overlay screen with keyboard shortcuts."""
 
     def compose(self) -> ComposeResult:
         yield Static(
             """
-            ─── Uta v6 Keyboard Shortcuts ───
+            ─── Uta v6  Keyboard Shortcuts ───
 
-            Ctrl+P    Toggle file tree
-            Ctrl+D    Toggle diagnostics pane
-            Ctrl+N    New file
-            Ctrl+S    Save file
-            Ctrl+E    Focus editor
-            Escape    Focus chat
-            Tab       Next pane
-            F1        This help
-            Ctrl+Q    Quit
-
-            ─── Vim Mode (in Editor) ───
-            i         Insert mode
-            Esc       Normal mode
-            v         Visual mode
-            :         Command mode
-            j/k       Move up/down
-            h/l       Move left/right
-            w         Next word
-            b         Previous word
-            dd        Delete line
-            yy        Yank line
-            p         Paste
-            u         Undo
-            /         Search
+            ┌─────────────┬──────────────────────────┐
+            │  Ctrl+P     │  Toggle sidebar           │
+            │  Ctrl+D     │  Toggle bottom panel      │
+            │  Ctrl+N     │  New file                 │
+            │  Ctrl+S     │  Save file                │
+            │  Ctrl+E     │  Focus editor             │
+            │  Escape     │  Focus chat               │
+            │  F1         │  This help                │
+            │  Ctrl+Q     │  Quit                     │
+            └─────────────┴──────────────────────────┘
 
             Press any key to close.
             """

@@ -1,6 +1,7 @@
-"""Uta v6 — TUI: File Tree Pane
+"""
+Uta v6 — File Tree Pane (Redesigned)
 
-Sidebar file browser with directory navigation.
+VSCode-style sidebar file browser with expanded icon set.
 """
 
 from __future__ import annotations
@@ -11,17 +12,35 @@ from pathlib import Path
 from textual.widgets import Static, Tree
 from textual.containers import Vertical
 from textual.widgets.tree import TreeNode
+from textual.message import Message
 
 
 class FileTreePane(Vertical):
-    """Sidebar file browser."""
+    """Sidebar file browser — VSCode style."""
+
+    class FileSelected(Message):
+        def __init__(self, path: str):
+            super().__init__()
+            self.path = path
+
+    FILE_ICONS = {
+        ".py": "🐍 ", ".js": "📜 ", ".ts": "📘 ", ".html": "🌐 ",
+        ".css": "🎨 ", ".json": "📋 ", ".yaml": "⚙️ ", ".yml": "⚙️ ",
+        ".md": "📝 ", ".rs": "🦀 ", ".go": "🔷 ", ".java": "☕ ",
+        ".c": "⚡ ", ".cpp": "⚡ ", ".h": "📐 ", ".sh": "💻 ",
+        ".bash": "💻 ", ".toml": "📦 ", ".xml": "📄 ", ".sql": "🗃️ ",
+        ".rb": "💎 ", ".php": "🐘 ", ".swift": "🍎 ", ".kt": "🏗️ ",
+        ".txt": "📄 ", ".env": "🔒 ", ".gitignore": "🚫 ",
+        ".svg": "🖼️ ", ".png": "🖼️ ", ".jpg": "🖼️ ", ".webp": "🖼️ ",
+    }
+    DIR_ICON = "📁 "
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._root_path: Path | None = None
 
     def compose(self):
-        yield Static("📁 Files", id="ft-header")
+        yield Static("   EXPLORER", id="sidebar-header")
         yield Tree("", id="ft-tree")
 
     def on_mount(self):
@@ -40,7 +59,7 @@ class FileTreePane(Vertical):
             return
 
         root = tree.root
-        root.label = f"📁 {self._root_path.name}"
+        root.label = f"{self.DIR_ICON}{self._root_path.name}"
         root.data = str(self._root_path)
         root.expand()
 
@@ -64,20 +83,14 @@ class FileTreePane(Vertical):
                 continue
 
             if entry.is_dir():
-                child = node.add(f"📁 {entry.name}", data=str(entry))
+                child = node.add(f"{self.DIR_ICON}{entry.name}", data=str(entry))
                 child.expand()
                 self._populate_tree(child, entry, depth + 1, max_depth)
             else:
-                node.add(f"📄 {entry.name}", data=str(entry))
+                icon = self.FILE_ICONS.get(entry.suffix.lower(), "📄 ")
+                node.add(f"{icon}{entry.name}", data=str(entry))
 
     def on_tree_node_selected(self, event: Tree.NodeSelected):
-        """Handle file selection from tree."""
         path = event.node.data
         if path and Path(path).is_file():
-            # Notify the parent app to open this file
             self.post_message(self.FileSelected(str(path)))
-
-    class FileSelected(Static.Message):
-        def __init__(self, path: str):
-            super().__init__()
-            self.path = path

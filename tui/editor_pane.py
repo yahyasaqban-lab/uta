@@ -1,6 +1,7 @@
-"""Uta v6 — TUI: Editor Pane
+"""
+Uta v6 — Editor Pane (Redesigned)
 
-File editor with syntax highlighting and vim mode support.
+Code editor with syntax highlighting, file tabs, and vim mode support.
 """
 
 from __future__ import annotations
@@ -9,15 +10,27 @@ import os
 from pathlib import Path
 
 from textual.widgets import TextArea, Static
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
 from textual.message import Message
-from textual.reactive import reactive
-from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
 from pygments.util import ClassNotFound
 
 
+class EditorTab(Horizontal):
+    """A single editor tab showing filename."""
+
+    def __init__(self, name: str, path: str, active: bool = False):
+        super().__init__()
+        self._name = name
+        self._file_path = path
+        self._is_active = active
+
+    def compose(self):
+        icon = "📝" if self._is_active else "📄"
+        yield Static(f"{icon} {self._name}", id="et-label")
+
+
 class EditorPane(Vertical):
-    """Code editor pane with syntax highlighting."""
+    """Code editor pane with syntax highlighting and tab bar."""
 
     class FileSaved(Message):
         def __init__(self, path: str):
@@ -29,10 +42,22 @@ class EditorPane(Vertical):
             super().__init__()
             self.path = path
 
+    LANG_MAP = {
+        ".py": "python", ".js": "javascript", ".ts": "typescript",
+        ".html": "html", ".css": "css", ".json": "json",
+        ".yaml": "yaml", ".yml": "yaml", ".md": "markdown",
+        ".rs": "rust", ".go": "go", ".java": "java",
+        ".c": "c", ".cpp": "cpp", ".h": "c",
+        ".sh": "bash", ".bash": "bash", ".toml": "toml",
+        ".xml": "xml", ".sql": "sql", ".rb": "ruby",
+        ".php": "php", ".swift": "swift", ".kt": "kotlin",
+    }
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._current_path: str | None = None
         self._modified = False
+        self._tabs: list[str] = []
         self._undo_stack: list[str] = []
 
     def compose(self):
@@ -40,7 +65,6 @@ class EditorPane(Vertical):
         yield TextArea(id="editor-textarea", show_line_numbers=True)
 
     def load_file(self, path: str):
-        """Load a file into the editor."""
         p = Path(path)
         if not p.exists():
             self._show_error(f"File not found: {path}")
@@ -54,29 +78,19 @@ class EditorPane(Vertical):
         self._modified = False
         self._undo_stack = []
 
-        # Try to set syntax highlighting
+        # Set syntax highlighting
+        lexer_name = self.LANG_MAP.get(p.suffix.lower(), "text")
         try:
+            from pygments.lexers import get_lexer_for_filename
             lexer = get_lexer_for_filename(p.name)
             editor.language = lexer.name.lower()
-        except ClassNotFound:
-            ext = p.suffix.lower()
-            lang_map = {
-                ".py": "python", ".js": "javascript", ".ts": "typescript",
-                ".html": "html", ".css": "css", ".json": "json",
-                ".yaml": "yaml", ".yml": "yaml", ".md": "markdown",
-                ".rs": "rust", ".go": "go", ".java": "java",
-                ".c": "c", ".cpp": "cpp", ".h": "c",
-                ".sh": "bash", ".bash": "bash", ".toml": "toml",
-                ".xml": "xml", ".sql": "sql", ".rb": "ruby",
-                ".php": "php", ".swift": "swift", ".kt": "kotlin",
-            }
-            editor.language = lang_map.get(ext, "text")
+        except (ClassNotFound, ImportError):
+            editor.language = lexer_name
 
         self.query_one("#editor-header", Static).update(f"📝 {p.name}")
         self.post_message(self.FileLoaded(path))
 
     def new_file(self):
-        """Create a new file."""
         editor = self.query_one("#editor-textarea", TextArea)
         editor.text = ""
         editor.read_only = False
@@ -85,10 +99,7 @@ class EditorPane(Vertical):
         self.query_one("#editor-header", Static).update("📝 New File")
 
     def save_file(self):
-        """Save the current file."""
         if not self._current_path:
-            # For new files, we'd prompt for a path
-            # For now, just mark as saved
             self._modified = False
             return
 

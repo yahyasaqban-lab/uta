@@ -1,41 +1,63 @@
-"""Uta v6 — TUI: Status Bar
+"""
+Uta v6 — Status Bar (Redesigned)
 
-Bottom status bar showing model, file, mode, and diagnostics info.
+VSCode/Cursor-style status bar with sections:
+[ branch ] [ model ] [ errors/warnings ] [ file ] [ Ln:Col ] [ encoding ]
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from textual.widgets import Static
 from textual.containers import Horizontal
-from rich.text import Text
 
 
 class UtaStatusBar(Horizontal):
-    """Bottom status bar."""
+    """Bottom status bar — IDE style."""
 
     def compose(self):
         yield Static("🐉 Uta v6", id="sb-brand")
-        yield Static("MODEL: —", id="sb-model")
-        yield Static("MODE: chat", id="sb-mode")
-        yield Static("FILE: —", id="sb-file")
-        yield Static("", id="sb-pos")
-        yield Static("Ctrl+Q quit", id="sb-hint")
+        yield Static("", id="sb-branch")
+        yield Static("", id="sb-model")
+        yield Static("", id="sb-sep-1", classes="sep")
+        yield Static("", id="sb-errors")
+        yield Static("", id="sb-sep-2", classes="sep")
+        yield Static("", id="sb-file")
+        yield Static("", id="sb-sep-3", classes="sep")
+        yield Static("Ln 1, Col 1", id="sb-pos")
+        yield Static("", id="sb-sep-4", classes="sep")
+        yield Static("UTF-8", id="sb-encoding")
+
+    def on_mount(self):
+        self._setup_style()
+
+    def _setup_style(self):
+        for s in self.query(Static):
+            if "sep" in s.classes:
+                s.update("│")
 
     def set_model(self, model: str):
-        self.query_one("#sb-model", Static).update(f"MODEL: {model}")
+        self.query_one("#sb-model", Static).update(f"🤖 {model}")
 
-    def set_mode(self, mode: str):
-        self.query_one("#sb-mode", Static).update(f"MODE: {mode}")
+    def set_branch(self, branch: str):
+        self.query_one("#sb-branch", Static).update(f"⎇ {branch}")
+
+    def set_errors(self, errors: int, warnings: int):
+        parts = []
+        if errors:
+            parts.append(f"✕ {errors}")
+        if warnings:
+            parts.append(f"⚠ {warnings}")
+        text = " ".join(parts) if parts else "✓ OK"
+        self.query_one("#sb-errors", Static).update(text)
 
     def set_file(self, path: str):
         name = Path(path).name if path else "—"
-        self.query_one("#sb-file", Static).update(f"FILE: {name}")
+        self.query_one("#sb-file", Static).update(f"📄 {name}")
 
     def set_position(self, line: int, col: int):
-        self.query_one("#sb-pos", Static).update(f"L{line}:C{col}")
+        self.query_one("#sb-pos", Static).update(f"Ln {line}, Col {col}")
 
-    def update_status(self):
-        pass  # Called when UI layout changes
-
-
-from pathlib import Path
+    def set_encoding(self, enc: str = "UTF-8"):
+        self.query_one("#sb-encoding", Static).update(enc)

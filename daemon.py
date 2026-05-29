@@ -225,9 +225,22 @@ class Daemon:
         if self.agent is None:
             api_key = self.cfg.get_api_key()
             if not api_key:
+                # Try .uta/env file
+                env_file = Path.home() / ".uta" / "env"
+                if env_file.exists():
+                    for line in env_file.read_text().splitlines():
+                        line = line.strip()
+                        if line.startswith("DEEPSEEK_API_KEY="):
+                            key = line.split("=", 1)[1].strip()
+                            if key:
+                                api_key = key
+                                os.environ["DEEPSEEK_API_KEY"] = key
+                                break
+            if not api_key:
                 # Try Hermes config fallback
                 key = self._get_key_from_hermes()
                 if key:
+                    api_key = key
                     os.environ["DEEPSEEK_API_KEY"] = key
             self.agent = Agent(cwd=self.cwd, mode="allow", cfg=self.cfg)
             return True
