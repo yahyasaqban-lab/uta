@@ -1,0 +1,38 @@
+[Unit]
+Description=Uta AI Coding Agent — Daemon + Telegram Bot
+Documentation=https://github.com/yahyasaqban-lab/uta
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=y7
+Group=y7
+WorkingDirectory=/home/y7/.openclaw/workspace/uta
+
+# Environment variables (API keys + Telegram token)
+EnvironmentFile=/home/y7/.uta/env
+
+# Starts daemon + Telegram bot in one process
+ExecStart=/home/y7/.local/bin/uta --daemon --telegram
+
+# Auto-restart
+Restart=always
+RestartSec=15
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# No privilege escalation
+NoNewPrivileges=true
+ProtectHome=false
+ProtectSystem=full
+PrivateTmp=true
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

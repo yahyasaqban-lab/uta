@@ -86,6 +86,32 @@ def main():
 
     if a.daemon:
         from daemon import start_daemon
+
+        # Combo: daemon + telegram
+        if a.telegram:
+            import threading
+            print("🚀 Starting Uta daemon + Telegram bot...")
+            dt = threading.Thread(target=start_daemon, args=(cwd,), daemon=True)
+            dt.start()
+            import time; time.sleep(2)
+            from chat import TelegramAdapter
+            adapter = TelegramAdapter()
+            adapter.run_forever()
+            return
+
+        # Combo: daemon + chat
+        if a.chat:
+            import threading
+            print("🚀 Starting Uta daemon + chat...")
+            dt = threading.Thread(target=start_daemon, args=(cwd,), daemon=True)
+            dt.start()
+            import time; time.sleep(1)
+            from chat import TerminalAdapter
+            adapter = TerminalAdapter()
+            print("💬 Connected to daemon")
+            adapter.run_forever()
+            return
+
         start_daemon(cwd=cwd)
         return
 
