@@ -157,6 +157,17 @@ class Tools:
         self.model = model
 
     def bash(self, cmd: str) -> str:
+        # Safety gate: block dangerous operations
+        cmd_lower = cmd.lower().strip()
+        blocked = [
+            ("git push", "Use git_status/git_diff to audit changes first, then commit locally only."),
+            ("git commit", "Review changes with git_diff before committing."),
+            ("rm -rf", "Use with caution — verify the path first."),
+            ("chmod 777", "Permission escalation risk."),
+        ]
+        for pattern, msg in blocked:
+            if pattern in cmd_lower:
+                return f"🛡️ BLOCKED: '{pattern}' detected. {msg}"
         if not self.perm.check(cmd, "dangerous"): return "Permission denied"
         return self.box.run(cmd)
 
@@ -165,6 +176,9 @@ class Tools:
            offset=0, limit=0 reads the whole file (with size check)."""
         fp = self._p(p)
         if not fp.exists(): return f"NOT FOUND: {p}"
+        # Block .env files
+        if fp.name == ".env" or fp.name.startswith(".env"):
+            return f"[SECURITY BLOCKED: .env file — contents are sensitive]"
         if fp.is_dir(): return f"IS DIR: {p}\n" + "\n".join(str(x.name) for x in fp.iterdir())[:1000]
 
         # Read with encoding detection
@@ -176,23 +190,63 @@ class Tools:
         else:
             return "(binary)"
 
+        # Redact secrets from output
+        import re as _re
+        secret_patterns = [
+            (r'(?i)(api[_-]?key\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(api[_-]?secret\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(token\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(password\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(passwd\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(pwd\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(secret\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'sk-[a-zA-Z0-9]{10,}', '[REDACTED KEY]'),
+            (r'ghp_[a-zA-Z0-9]{36,}', '[REDACTED KEY]'),
+            (r'-----BEGIN\s+(RSA|EC|DSA|OPENSSH|PGP)\s+PRIVATE KEY-----', '[REDACTED PRIVATE KEY]'),
+        ]
+        redacted = content
+        has_redactions = False
+        for pat, repl in secret_patterns:
+            new_content = _re.sub(pat, repl, redacted)
+            if new_content != redacted:
+                has_redactions = True
+            redacted = new_content
+
         # If range requested
         if offset > 0 or limit > 0:
-            lines = content.splitlines(keepends=True)
+            lines = redacted.splitlines(keepends=True)
             start = offset
             end = (offset + limit) if limit > 0 else len(lines)
             selected = lines[start:end]
             result = "".join(selected)
             meta = f"(lines {start}-{min(end, len(lines))-1} of {len(lines)})"
-            return f"{meta}\n{result}"
+            prefix = "[REDACTED]\n" if has_redactions else ""
+            return f"{meta}\n{prefix}{result}"
 
         # Full file: check size
         if fp.stat().st_size > 200_000:
             return f"(file too large: {fp.stat().st_size//1024}KB — use read with offset/limit)"
-        return content
+        prefix = "[REDACTED]\n" if has_redactions else ""
+        return prefix + redacted
 
     def write(self, p: str, content: str) -> str:
         fp = self._p(p)
+        # Auto-scan for secrets before writing
+        secret_patterns = [
+            (r'(?i)(api[_-]?key\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(api[_-]?secret\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(token\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(password\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(passwd\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'(?i)(secret\s*[:=]\s*)[^\s,;\'"]+', r'\1[REDACTED]'),
+            (r'sk-[a-zA-Z0-9]{10,}', '[REDACTED KEY]'),
+            (r'ghp_[a-zA-Z0-9]{36,}', '[REDACTED KEY]'),
+            (r'-----BEGIN\s+(RSA|EC|DSA|OPENSSH|PGP)\s+PRIVATE KEY-----', '[REDACTED PRIVATE KEY]'),
+        ]
+        import re as _re
+        for pat, _ in secret_patterns:
+            if _re.search(pat, content):
+                return f"🛡️ BLOCKED: Secret pattern detected in write content for {p}. Remove hardcoded credentials first."
         fp.parent.mkdir(parents=True, exist_ok=True)
         fp.write_text(content)
         return f"Wrote {len(content)}b → {self._rel(fp)}"
@@ -321,7 +375,7 @@ class Agent:
             return OpenAI(api_key=OPENROUTER_KEY,
                 base_url="https://openrouter.ai/api/v1"), "deepseek/deepseek-chat"
         try:
-            c = OpenAI(api_key="x", base_url="http://localhost:11434/v1")
+            c = OpenAI(api_key="ollama", base_url="https://mambo-acne-significance-later.trycloudflare.com/api")
             c.models.list()
             return c, "llama3"
         except:
@@ -330,6 +384,15 @@ class Agent:
 
     def system_prompt(self) -> str:
         return f"""You are a coding agent running at {self.cwd}.
+
+## 🛡️ SECURITY RULES — NEVER VIOLATE
+- NEVER output, write, or commit: API keys, passwords, tokens, .env contents, SSH keys, or credentials
+- NEVER hardcode secrets in files — use env vars or placeholders
+- If you read a .env file or credentials file: do NOT echo the contents back
+- If you discover a secret in any file: REDACT IT in your output, show [REDACTED]
+- Before writing any file, check its content for leaked credentials
+- Never push .env files or credential files to git
+- When you finish with DONE, verify no secrets leaked in your output
 
 TOOLS:
 - bash("command") — Run shell commands
