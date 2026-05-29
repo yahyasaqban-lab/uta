@@ -55,12 +55,18 @@ class ChatPane(Vertical):
     def compose(self):
         with VerticalScroll(id="chat-scroll"):
             yield Static(
-                "┌─────────────────────────────────────────────┐\n"
-                "│  🤖 **Uta v6** — AI Coding Environment       │\n"
-                "│  Ask me anything about your code.            │\n"
-                "│  Ctrl+E for editor  ·  Ctrl+P for files      │\n"
-                "└─────────────────────────────────────────────┘"
-            )
+    "    ██╗   ██╗████████╗ █████╗ \n"
+    "    ██║   ██║╚══██╔══╝██╔══██╗\n"
+    "    ██║   ██║   ██║   ███████║\n"
+    "    ██║   ██║   ██║   ██╔══██║\n"
+    "    ╚██████╔╝   ██║   ██║  ██║\n"
+    "     ╚═════╝    ╚═╝   ╚═╝  ╚═╝\n"
+    "  🐉 Uta v6 — AI Coding Env\n"
+    "  ──────────────────────────\n"
+    "  Ask me anything about code.\n"
+    "  Ctrl+E: Editor  Ctrl+P: Files\n"
+    "  Ctrl+D: Panel   Ctrl+`: Terminal"
+)
         yield Input(placeholder="Type a message or /command...", id="chat-input")
 
     def on_mount(self):

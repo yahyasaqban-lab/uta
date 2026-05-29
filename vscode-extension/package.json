@@ -1,0 +1,29 @@
+{
+  "name": "uta-ai",
+  "displayName": "Uta AI Coding Assistant",
+  "description": "AI-powered coding assistant — chat, edit, refactor, debug",
+  "version": "7.0.0",
+  "publisher": "uta",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Chat", "Programming Languages", "Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "uta.openChat", "title": "Uta: Open AI Chat" },
+      { "command": "uta.explainCode", "title": "Uta: Explain Code" },
+      { "command": "uta.refactorCode", "title": "Uta: Refactor Selection" },
+      { "command": "uta.generateTests", "title": "Uta: Generate Tests" }
+    ],
+    "keybindings": [
+      { "command": "uta.openChat", "key": "ctrl+alt+u", "mac": "cmd+alt+u" },
+      { "command": "uta.explainCode", "key": "ctrl+alt+e", "mac": "cmd+alt+e" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "command": "uta.explainCode", "group": "uta@1" },
+        { "command": "uta.refactorCode", "group": "uta@2" }
+      ]
+    }
+  }
+}

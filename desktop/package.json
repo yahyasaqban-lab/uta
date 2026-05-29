@@ -1,0 +1,24 @@
+{
+  "name": "uta-desktop",
+  "version": "7.0.0",
+  "description": "Uta AI Coding Environment — Desktop App",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder"
+  },
+  "build": {
+    "appId": "com.uta.coding-env",
+    "productName": "Uta",
+    "directories": { "output": "dist" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "../web/dist/**/*"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.0.0"
+  }
+}
