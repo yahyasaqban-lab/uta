@@ -25,6 +25,10 @@ if str(UTA_DIR) not in sys.path:
 from config import Config
 from core import Agent
 from ipc import DaemonServer, IPC_DIR, STATUS_PATH
+from forked_agent import ForkedAgentManager
+from auto_dream import AutoDream
+from session_memory import SessionMemory
+from magic_docs import MagicDocs
 
 HEARTBEAT_INTERVAL = 10  # Seconds between heartbeat checks
 MAX_IDLE_MINUTES = 60    # Auto-shutdown if idle this long
@@ -49,6 +53,13 @@ class Daemon:
         self._async_results: dict[str, str] = {}
         self._heartbeat_thread: threading.Thread | None = None
         self._watch_thread: threading.Thread | None = None
+
+        # Background services (lazy init)
+        self._fork_manager: ForkedAgentManager | None = None
+        self._auto_dream: AutoDream | None = None
+        self._session_memory: SessionMemory | None = None
+        self._magic_docs: MagicDocs | None = None
+        self._services_initialized = False
 
     # ── Lifecycle ──
 
@@ -125,7 +136,7 @@ class Daemon:
                 self.stop()
                 return
 
-        # Check cron jobs if agent is initialized
+        # Check cron jobs
         if self.agent:
             try:
                 from tools.schedule import Scheduler
@@ -137,6 +148,9 @@ class Daemon:
             except Exception:
                 pass
 
+        # Run background services
+        self._tick_background_services()
+
         # Check file watchers
         try:
             from watcher import WatcherManager
@@ -145,12 +159,12 @@ class Daemon:
             for name, action in triggered:
                 print(f"👀 Watch [{name}] triggered: {action[:100]}")
                 self._notify(f"Watch [{name}]: {action[:200]}")
-                # If action is a shell command, run it
                 if action and not action.startswith("/"):
                     import subprocess
                     subprocess.Popen(["/bin/bash", "-c", action],
                                      cwd=self.cwd, start_new_session=True)
         except Exception:
+            pass
             pass
 
     def _check_watchers(self):
@@ -162,6 +176,47 @@ class Daemon:
                     self._notify(f"Watch [{name}]: {result[:200]}")
             except Exception as e:
                 print(f"⚠️ Watcher [{name}] error: {e}")
+
+    # ── Background Services ──
+
+    def _init_background_services(self):
+        """Lazy-init background services (AutoDream, SessionMemory, MagicDocs)."""
+        if self._services_initialized:
+            return
+        from memory import Memory
+        memory = Memory(self.cfg)
+        self._fork_manager = ForkedAgentManager(Agent, self.cfg, self.cwd)
+        self._auto_dream = AutoDream(
+            self._fork_manager.get("auto-dream"), memory
+        )
+        self._session_memory = SessionMemory(
+            self._fork_manager.get("session-memory"), memory
+        )
+        self._magic_docs = MagicDocs(
+            self._fork_manager.get("magic-docs"), memory
+        )
+        self._services_initialized = True
+        print("   📋 Background services: AutoDream, SessionMemory, MagicDocs")
+
+    def _tick_background_services(self):
+        """Run background services on heartbeat."""
+        self._init_background_services()
+
+        # 1. AutoDream — memory consolidation
+        try:
+            msg = self._auto_dream.tick()
+            if msg:
+                print(f"   {msg}")
+        except Exception as e:
+            print(f"   ⚠️ AutoDream: {e}")
+
+        # 2. Magic Docs — self-updating documentation
+        try:
+            msg = self._magic_docs.tick()
+            if msg:
+                print(f"   {msg}")
+        except Exception as e:
+            print(f"   ⚠️ MagicDocs: {e}")
 
     # ── IPC Task Handling ──
 
@@ -227,7 +282,7 @@ class Daemon:
     # ── Status ──
 
     def _get_status(self) -> dict:
-        return {
+        status = {
             "running": self.running,
             "pid": os.getpid(),
             "uptime": self._uptime(),
@@ -237,6 +292,25 @@ class Daemon:
             "model": self.agent.model if self.agent else "not initialized",
             "idle_minutes": self._idle_minutes(),
         }
+        # Add background service status if initialized
+        if self._services_initialized:
+            services = {}
+            if self._auto_dream:
+                gates = self._auto_dream.gate_status()
+                services["auto_dream"] = {
+                    "enabled": True,
+                    "last_consolidated": self._auto_dream._state.get("last_consolidated"),
+                    "session_count": gates.get("session_count", 0),
+                    "gates_ready": gates.get("time_gate", False) and gates.get("sessions_gate", False),
+                }
+            if self._magic_docs:
+                services["magic_docs"] = {
+                    "enabled": True,
+                    "registered_count": len(self._magic_docs.list_registered()),
+                }
+            status["services"] = services
+        return status
+        return status
 
     def _uptime(self) -> str:
         if not self.start_time:
