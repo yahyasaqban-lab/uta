@@ -27,6 +27,7 @@ class ActivityBar(Vertical):
         "files": ("📁", "Explorer"),
         "search": ("🔍", "Search"),
         "chat": ("💬", "Chat"),
+        "source": ("⎇", "Source Control"),
         "extensions": ("🧩", "Extensions"),
         "settings": ("⚙️", "Settings"),
     }

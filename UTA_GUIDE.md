@@ -1,1 +1,1 @@
-# Uta Project Guide
+Updated UTA_GUIDE.md with a complete project guide structure covering overview, capabilities, security rules, tool format, special commands, and an auto-update timestamp.

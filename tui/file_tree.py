@@ -24,14 +24,18 @@ class FileTreePane(Vertical):
             self.path = path
 
     FILE_ICONS = {
-        ".py": "🐍 ", ".js": "📜 ", ".ts": "📘 ", ".html": "🌐 ",
-        ".css": "🎨 ", ".json": "📋 ", ".yaml": "⚙️ ", ".yml": "⚙️ ",
-        ".md": "📝 ", ".rs": "🦀 ", ".go": "🔷 ", ".java": "☕ ",
-        ".c": "⚡ ", ".cpp": "⚡ ", ".h": "📐 ", ".sh": "💻 ",
-        ".bash": "💻 ", ".toml": "📦 ", ".xml": "📄 ", ".sql": "🗃️ ",
-        ".rb": "💎 ", ".php": "🐘 ", ".swift": "🍎 ", ".kt": "🏗️ ",
-        ".txt": "📄 ", ".env": "🔒 ", ".gitignore": "🚫 ",
-        ".svg": "🖼️ ", ".png": "🖼️ ", ".jpg": "🖼️ ", ".webp": "🖼️ ",
+        ".py": "🐍 ", ".js": "📜 ", ".jsx": "⚛️ ", ".ts": "📘 ",
+        ".tsx": "⚛️ ", ".html": "🌐 ", ".css": "🎨 ", ".scss": "🎨 ",
+        ".sass": "🎨 ", ".less": "🎨 ", ".json": "📋 ", ".yaml": "⚙️ ",
+        ".yml": "⚙️ ", ".md": "📝 ", ".rs": "🦀 ", ".go": "🔷 ",
+        ".java": "☕ ", ".c": "⚡ ", ".cpp": "⚡ ", ".h": "📐 ",
+        ".sh": "💻 ", ".bash": "💻 ", ".toml": "📦 ", ".xml": "📄 ",
+        ".sql": "🗃️ ", ".rb": "💎 ", ".php": "🐘 ", ".swift": "🍎 ",
+        ".kt": "🏗️ ", ".dart": "🎯 ", ".txt": "📄 ", ".env": "🔒 ",
+        ".gitignore": "🚫 ", "Dockerfile": "🐳 ",
+        ".svg": "🖼️ ", ".png": "🖼️ ", ".jpg": "🖼️ ",
+        ".pdf": "📕 ", ".csv": "📊 ", ".zip": "📦 ",
+        ".config": "⚙️ ", ".conf": "⚙️ ",
     }
     DIR_ICON = "📁 "
 

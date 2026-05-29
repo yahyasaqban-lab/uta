@@ -1,9 +1,9 @@
 """
-Uta v6 — TUI: Main Application (Redesigned)
+Uta v6 — TUI: Main Application (v6.5)
 
 Cursor/VSCode-inspired layout:
   Activity Bar | Sidebar | Content Area
-                           | Bottom Panel
+                           | Bottom Panel (Terminal | Problems | Output)
                          Status Bar
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.widgets import Header, Footer, Static, TabbedContent, TabPane
+from textual.widgets import Static, TabbedContent, TabPane
 from textual.containers import Horizontal, Vertical
 
 UTA_DIR = Path(__file__).resolve().parent.parent
@@ -24,9 +24,9 @@ if str(UTA_DIR) not in sys.path:
 from tui.activity_bar import ActivityBar
 from tui.chat_pane import ChatPane
 from tui.editor_pane import EditorPane
-from tui.diag_pane import DiagnosticsPane
 from tui.file_tree import FileTreePane
 from tui.status_bar import UtaStatusBar
+from tui.bottom_panel import BottomPanel
 from tui.theme import THEME_CSS
 from config import Config
 
@@ -39,6 +39,7 @@ class UtaTUI(App):
     BINDINGS = [
         Binding("ctrl+p", "toggle_sidebar", "Explorer", key_display="^P"),
         Binding("ctrl+d", "toggle_bottom", "Panel", key_display="^D"),
+        Binding("ctrl+`", "focus_terminal", "Terminal", key_display="^`"),
         Binding("ctrl+n", "new_file", "New File", key_display="^N"),
         Binding("ctrl+s", "save_file", "Save", key_display="^S"),
         Binding("ctrl+q", "quit", "Quit", key_display="^Q"),
@@ -56,7 +57,6 @@ class UtaTUI(App):
         self._current_file: str | None = None
         self._sidebar_visible = True
         self._bottom_visible = True
-        self._mode = "chat"
 
     def compose(self) -> ComposeResult:
         # Activity Bar (leftmost strip)
@@ -71,9 +71,8 @@ class UtaTUI(App):
                     yield ChatPane(id="chat-pane")
                 with TabPane("📝 Editor", id="editor-tab"):
                     yield EditorPane(id="editor-pane")
-            # Bottom panel (diagnostics/terminal/output)
-            with Vertical(id="bottom-panel"):
-                yield DiagnosticsPane(id="diag-pane")
+            # Bottom panel — Terminal, Problems, Output tabs
+            yield BottomPanel(id="bottom-panel", cwd=str(self.cwd))
         # Status bar at bottom
         yield UtaStatusBar(id="status-bar")
 
@@ -81,13 +80,9 @@ class UtaTUI(App):
         self.title = f"Uta v6 — {self.cwd.name}"
         self.sub_title = "AI Coding Environment"
         
-        # Update status bar
         sb = self.query_one("#status-bar", UtaStatusBar)
         sb.set_model(self.cfg.get("model", "deepseek-chat"))
         self._update_branch()
-
-        # Connect activity bar events
-        self.query_one("#activity-bar", ActivityBar)
 
     def _update_branch(self):
         try:
@@ -101,13 +96,18 @@ class UtaTUI(App):
 
     def action_toggle_sidebar(self) -> None:
         self._sidebar_visible = not self._sidebar_visible
-        sb = self.query_one("#sidebar")
-        sb.display = self._sidebar_visible
+        self.query_one("#sidebar").display = self._sidebar_visible
 
     def action_toggle_bottom(self) -> None:
         self._bottom_visible = not self._bottom_visible
-        bp = self.query_one("#bottom-panel")
-        bp.display = self._bottom_visible
+        self.query_one("#bottom-panel").display = self._bottom_visible
+
+    def action_focus_terminal(self) -> None:
+        self._bottom_visible = True
+        bp = self.query_one("#bottom-panel", BottomPanel)
+        bp.display = True
+        bp.switch_to("terminal-tab")
+        bp.terminal.query_one("#term-input").focus()
 
     def action_new_file(self) -> None:
         editor = self.query_one("#editor-pane", EditorPane)
@@ -116,8 +116,7 @@ class UtaTUI(App):
         editor.focus()
 
     def action_save_file(self) -> None:
-        editor = self.query_one("#editor-pane", EditorPane)
-        editor.save_file()
+        self.query_one("#editor-pane", EditorPane).save_file()
 
     def action_focus_chat(self) -> None:
         self._switch_tab("chat-tab")
@@ -131,8 +130,7 @@ class UtaTUI(App):
         self.push_screen(HelpScreen())
 
     def _switch_tab(self, tab_id: str):
-        tabs = self.query_one("#tabs", TabbedContent)
-        tabs.active = tab_id
+        self.query_one("#tabs", TabbedContent).active = tab_id
 
     def _open_file(self, path: str) -> None:
         self._current_file = path
@@ -144,22 +142,25 @@ class UtaTUI(App):
         sb.set_position(1, 1)
 
     def _append_chat(self, sender: str, msg: str) -> None:
-        chat = self.query_one("#chat-pane", ChatPane)
-        chat.add_message(sender, msg)
+        self.query_one("#chat-pane", ChatPane).add_message(sender, msg)
 
     def _add_diagnostic(self, severity: str, msg: str, file: str = "", line: int = 0) -> None:
-        diag = self.query_one("#diag-pane", DiagnosticsPane)
-        diag.add_diagnostic(severity, msg, file, line)
+        bp = self.query_one("#bottom-panel", BottomPanel)
+        bp.diagnostics.add_diagnostic(severity, msg, file, line)
 
     def _on_activity_changed(self, section: str):
-        """Handle activity bar section changes."""
         if section == "files":
             self._sidebar_visible = True
             self.query_one("#sidebar").display = True
-        elif section == "chat":
-            self.action_focus_chat()
         elif section == "search":
             self.action_focus_editor()
+        elif section == "source":
+            # Show git status in terminal
+            self.action_focus_terminal()
+            bp = self.query_one("#bottom-panel", BottomPanel)
+            bp.terminal.write("⎇ Source Control — use 'git status' in terminal")
+        else:
+            self.action_focus_chat()
 
     def on_activity_bar_activity_changed(self, event: ActivityBar.ActivityChanged):
         self._on_activity_changed(event.section)
@@ -169,7 +170,7 @@ class UtaTUI(App):
 
 
 class HelpScreen(Static):
-    """Help overlay screen with keyboard shortcuts."""
+    """Help overlay with keyboard shortcuts."""
 
     def compose(self) -> ComposeResult:
         yield Static(
@@ -179,6 +180,7 @@ class HelpScreen(Static):
             ┌─────────────┬──────────────────────────┐
             │  Ctrl+P     │  Toggle sidebar           │
             │  Ctrl+D     │  Toggle bottom panel      │
+            │  Ctrl+`     │  Focus terminal            │
             │  Ctrl+N     │  New file                 │
             │  Ctrl+S     │  Save file                │
             │  Ctrl+E     │  Focus editor             │

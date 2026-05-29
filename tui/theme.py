@@ -41,271 +41,332 @@ BTN_HOVER = OVERLAY
 BTN_ACTIVE = "#45475a"
 
 # ── Textual CSS theme (injected as CSS vars) ──
-THEME_CSS = """
-Screen {
-    background: """ + BASE + """;
-}
+THEME_CSS = f"""
+Screen {{
+    background: {BASE};
+}}
 
 /* ── Activity Bar ── */
-#activity-bar {
+#activity-bar {{
     width: 3;
     height: 1fr;
-    background: """ + CRUST + """;
-    border-right: solid """ + BORDER + """;
+    background: {CRUST};
+    border-right: solid {BORDER};
     align: center top;
     padding: 1 0;
-}
+}}
 
-#activity-bar > Static {
+#activity-bar > Static {{
     width: 3;
     height: 3;
     content-align: center middle;
-    color: """ + SUB_TEXT + """;
+    color: {SUB_TEXT};
     background: transparent;
-}
+}}
 
-#activity-bar > Static:hover {
-    color: """ + TEXT + """;
-    background: """ + OVERLAY + """;
-}
+#activity-bar > Static:hover {{
+    color: {TEXT};
+    background: {OVERLAY};
+}}
 
-#activity-bar > Static.active {
-    color: """ + BLUE + """;
-    border-left: solid """ + BLUE + """;
-}
+#activity-bar > Static.active {{
+    color: {BLUE};
+    border-left: solid {BLUE};
+}}
 
-#activity-bar > Static.active:hover {
-    background: """ + OVERLAY + """;
-}
+#activity-bar > Static.active:hover {{
+    background: {OVERLAY};
+}}
 
 /* ── Sidebar ── */
-#sidebar {
+#sidebar {{
     width: 28;
     min-width: 20;
     max-width: 40;
     height: 1fr;
-    background: """ + SURFACE + """;
-    border-right: solid """ + BORDER + """;
-}
+    background: {SURFACE};
+    border-right: solid {BORDER};
+}}
 
-#sidebar-header {
-    height: 3;
-    padding: 1 1;
-    background: """ + SURFACE + """;
-    color: """ + TEXT + """;
+#sidebar-header {{
+    height: 1;
+    padding: 0 1;
+    background: {SURFACE};
+    color: {SUB_TEXT};
     text-style: bold;
-    border-bottom: solid """ + BORDER + """;
-}
+    border-bottom: solid {BORDER};
+}}
 
 /* ── File Tree ── */
-Tree {
-    background: """ + SURFACE + """;
-    color: """ + TEXT + """;
-}
+Tree {{
+    background: {SURFACE};
+    color: {TEXT};
+}}
 
-Tree:focus {
+Tree:focus {{
     border: none;
-}
+}}
 
-Tree > .tree--label {
+Tree > .tree--label {{
     padding: 0 1;
-}
+}}
 
-Tree > .tree--label:hover {
-    background: """ + OVERLAY + """;
-}
+Tree > .tree--label:hover {{
+    background: {OVERLAY};
+}}
 
-Tree > .tree--selected {
-    background: """ + OVERLAY + """;
-    color: """ + BLUE + """;
-}
+Tree > .tree--selected {{
+    background: {OVERLAY};
+    color: {BLUE};
+}}
 
 /* ── Main Content Area ── */
-#content-area {
+#content-area {{
     width: 1fr;
     height: 1fr;
-    background: """ + BASE + """;
-}
+    background: {BASE};
+}}
 
 /* ── Tab Bar ── */
-TabbedContent {
-    background: """ + BASE + """;
-}
+TabbedContent {{
+    background: {BASE};
+}}
 
-TabbedContent > .tabbed-content--tabs {
-    background: """ + SURFACE + """;
-    border-bottom: solid """ + BORDER + """;
+TabbedContent > .tabbed-content--tabs {{
+    background: {SURFACE};
+    border-bottom: solid {BORDER};
     height: 3;
-}
+}}
 
-TabbedContent > .tabbed-content--tabs > Horizontal > Tab {
-    background: """ + SURFACE + """;
-    color: """ + SUB_TEXT + """;
+TabbedContent > .tabbed-content--tabs > Horizontal > Tab {{
+    background: {SURFACE};
+    color: {SUB_TEXT};
     padding: 0 1;
     min-width: 12;
     text-style: none;
-}
+}}
 
-TabbedContent > .tabbed-content--tabs > Horizontal > Tab:hover {
-    background: """ + OVERLAY + """;
-    color: """ + TEXT + """;
-}
+TabbedContent > .tabbed-content--tabs > Horizontal > Tab:hover {{
+    background: {OVERLAY};
+    color: {TEXT};
+}}
 
-TabbedContent > .tabbed-content--tabs > Horizontal > Tab.-active {
-    background: """ + OVERLAY + """;
-    color: """ + TEXT + """;
+TabbedContent > .tabbed-content--tabs > Horizontal > Tab.-active {{
+    background: {OVERLAY};
+    color: {TEXT};
     text-style: bold;
-    border-bottom: tall """ + BLUE + """;
-}
+    border-bottom: tall {BLUE};
+}}
 
-TabbedContent > .tabbed-content--content {
-    background: """ + BASE + """;
+TabbedContent > .tabbed-content--content {{
+    background: {BASE};
     padding: 0;
-}
+}}
 
 /* ── Editor Pane ── */
-#editor-pane {
+#editor-pane {{
     height: 1fr;
-    background: """ + BASE + """;
-}
+    background: {BASE};
+}}
 
-#editor-header {
+#editor-header {{
     height: 1;
     padding: 0 1;
-    background: """ + SURFACE + """;
-    color: """ + SUB_TEXT + """;
-    border-bottom: solid """ + BORDER + """;
-}
+    background: {SURFACE};
+    color: {SUB_TEXT};
+    border-bottom: solid {BORDER};
+}}
 
-TextArea {
-    background: """ + BASE + """;
-    color: """ + TEXT + """;
-}
+TextArea {{
+    background: {BASE};
+    color: {TEXT};
+}}
 
-TextArea:focus {
+TextArea:focus {{
     border: none;
-    background: """ + BASE + """;
-}
+    background: {BASE};
+}}
 
-TextArea > .text-area--cursor {
-    color: """ + TEXT + """;
-    background: """ + BLUE + """;
-}
+TextArea > .text-area--cursor {{
+    color: {TEXT};
+    background: {BLUE};
+}}
 
-TextArea > .text-area--selection {
+TextArea > .text-area--selection {{
     background: rgba(137, 180, 250, 0.3);
-}
+}}
 
 /* ── Chat Pane ── */
-#chat-pane {
+#chat-pane {{
     height: 1fr;
-    background: """ + BASE + """;
-}
+    background: {BASE};
+}}
 
-#chat-scroll {
+#chat-scroll {{
     height: 1fr;
-    background: """ + BASE + """;
+    background: {BASE};
     padding: 1;
-}
+}}
 
-#chat-scroll > Static {
+#chat-scroll > Static {{
     width: 1fr;
     padding: 0 1;
-}
+}}
 
-#chat-input {
+#chat-input {{
     dock: bottom;
     height: 3;
-    background: """ + SURFACE + """;
-    color: """ + TEXT + """;
-    border: solid """ + BORDER + """;
+    background: {SURFACE};
+    color: {TEXT};
+    border: solid {BORDER};
     padding: 0 1;
     margin: 0;
-}
+}}
 
-#chat-input:focus {
-    border: solid """ + BLUE + """;
-}
+#chat-input:focus {{
+    border: solid {BLUE};
+}}
 
-/* ── Bottom Panel ── */
-#bottom-panel {
+/* ── Bottom Panel (Terminal / Problems / Output) ── */
+#bottom-panel {{
     height: 10;
     min-height: 4;
     max-height: 16;
-    background: """ + SURFACE + """;
-    border-top: solid """ + BORDER + """;
-}
+    background: {SURFACE};
+    border-top: solid {BORDER};
+}}
 
-#bottom-tabs {
+#bottom-tabs {{
     height: 1fr;
-    background: """ + SURFACE + """;
-}
+    background: {SURFACE};
+}}
 
-#bottom-header {
+#bottom-tabs > .tabbed-content--tabs {{
+    background: {MANTLE};
+    border-bottom: solid {BORDER};
     height: 1;
-    background: """ + SURFACE + """;
-    border-bottom: solid """ + BORDER + """;
-}
+}}
+
+#bottom-tabs > .tabbed-content--tabs > Horizontal > Tab {{
+    background: {MANTLE};
+    color: {SUB_TEXT};
+    padding: 0 1;
+    min-width: 8;
+    text-style: none;
+    height: 1;
+}}
+
+#bottom-tabs > .tabbed-content--tabs > Horizontal > Tab:hover {{
+    background: {OVERLAY};
+    color: {TEXT};
+}}
+
+#bottom-tabs > .tabbed-content--tabs > Horizontal > Tab.-active {{
+    background: {SURFACE};
+    color: {TEXT};
+    border-bottom: solid {BLUE};
+}}
+
+#bottom-tabs > .tabbed-content--content {{
+    background: {SURFACE};
+}}
+
+/* ── Terminal Pane ── */
+#term-pane {{
+    height: 1fr;
+    background: {MANTLE};
+}}
+
+#term-output {{
+    height: 1fr;
+    background: {MANTLE};
+    color: {GREEN};
+    padding: 0 1;
+}}
+
+#term-input {{
+    dock: bottom;
+    height: 1;
+    background: {SURFACE};
+    color: {GREEN};
+    border: none;
+    border-top: solid {BORDER};
+    padding: 0 1;
+    margin: 0;
+}}
+
+#term-input:focus {{
+    border: none;
+    border-top: solid {BLUE};
+}}
+
+/* ── Output Log ── */
+#output-log {{
+    height: 1fr;
+    background: {SURFACE};
+    color: {TEXT};
+    padding: 0 1;
+}}
 
 /* ── Diagnostics ── */
-#diag-pane {
+#diag-pane {{
     height: 1fr;
-    background: """ + SURFACE + """;
+    background: {SURFACE};
     padding: 0;
-}
+}}
 
-#diag-header {
+#diag-header {{
     height: 1;
     padding: 0 1;
-    background: """ + SURFACE + """;
-    color: """ + SUB_TEXT + """;
-    border-bottom: solid """ + BORDER + """;
-}
+    background: {SURFACE};
+    color: {SUB_TEXT};
+    border-bottom: solid {BORDER};
+}}
 
-ListView {
-    background: """ + SURFACE + """;
-    color: """ + TEXT + """;
-}
+ListView {{
+    background: {SURFACE};
+    color: {TEXT};
+}}
 
-ListView > ListItem {
+ListView > ListItem {{
     padding: 0 1;
     height: 1;
-}
+}}
 
-ListView > ListItem:hover {
-    background: """ + OVERLAY + """;
-}
+ListView > ListItem:hover {{
+    background: {OVERLAY};
+}}
 
 /* ── Status Bar ── */
-#status-bar {
+#status-bar {{
     height: 1;
-    background: """ + MANTLE + """;
-    color: """ + SUB_TEXT + """;
+    background: {MANTLE};
+    color: {SUB_TEXT};
     padding: 0 1;
-}
+}}
 
-#status-bar > Static {
+#status-bar > Static {{
     height: 1;
     padding: 0 1;
-}
+}}
 
-#sb-left {
+#sb-left {{
     width: 1fr;
-}
+}}
 
-#sb-right {
+#sb-right {{
     width: auto;
     content-align: right middle;
-}
+}}
 
 /* ── Help Screen ── */
-#help-screen {
-    background: """ + BASE + """;
-    color: """ + TEXT + """;
+#help-screen {{
+    background: {BASE};
+    color: {TEXT};
     padding: 2 4;
-}
+}}
 
-#help-screen > Static {
+#help-screen > Static {{
     padding: 0;
-}
+}}
 """
