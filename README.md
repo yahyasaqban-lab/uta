@@ -54,6 +54,80 @@ A VS Code extension is in the works — stay tuned! Contributions welcome.
 
 ---
 
+## 🖥️ Desktop App (Native)
+
+Uta now comes as a **native desktop application** built with [Tauri](https://tauri.app) — a tiny, fast Rust wrapper around your system's webview.
+
+**No Electron bloat:** 5.4MB .deb vs 150MB+ for Electron apps.
+
+### 📦 Installers
+
+| Platform | Format | File |
+|----------|--------|------|
+| **Linux** | `.deb` | `dist/Uta_7.0.0_amd64.deb` |
+| **Linux** | `.rpm` | `dist/Uta-7.0.0-1.x86_64.rpm` |
+| **Windows** | `.msi` | Build via `python3 setup.py msi` |
+| **macOS** | `.dmg` | Build via `python3 setup.py dmg` |
+
+```bash
+# Install on Debian/Ubuntu
+sudo dpkg -i dist/Uta_7.0.0_amd64.deb
+
+# Or one-command build + install
+python3 setup.py install
+```
+
+The desktop app includes:
+- 🌐 **Full React IDE** with Monaco editor
+- 🔌 **Native plugin system** (loads `.so`/`.dylib`/`.dll`)
+- 🖥️ **Integrated terminal** (real PTY)
+- 🔧 **File system access** with native dialogs
+- ⚡ **Rust backend** — fast, memory-safe, low overhead
+
+### 🔌 Native Plugin System
+
+Write plugins in **Rust, C, C++, or any language that exports C ABI**:
+
+```bash
+# List loaded plugins
+uta-plugin list
+
+# Call a plugin tool
+uta-plugin call hello greet '{"name":"Yahya"}'
+# → "Hello, Yahya! 👋"
+```
+
+Plugins go in `~/.local/share/uta/plugins/` and expose tools via C ABI:
+- `uta_plugin_info()` — metadata
+- `uta_plugin_tools()` — tool definitions  
+- `uta_plugin_init()` — initialization
+- `uta_plugin_call()` — tool execution
+
+### 🏗️ Building from Source
+
+```bash
+# Prerequisites
+rustup install 1.95
+npm install -g @tauri-apps/cli
+
+# Build everything
+python3 setup.py
+
+# Or build specific targets
+python3 setup.py deb    # .deb for Debian/Ubuntu
+python3 setup.py rpm    # .rpm for Fedora/RHEL
+python3 setup.py msi    # .msi for Windows (needs Windows)
+python3 setup.py dmg    # .dmg for macOS (needs macOS)
+
+# Development mode (hot reload)
+python3 setup.py dev
+
+# Clean
+python3 setup.py clean
+```
+
+---
+
 ## ✨ Features
 
 | | |
@@ -61,6 +135,7 @@ A VS Code extension is in the works — stay tuned! Contributions welcome.
 | **🖥️ Terminal UI** | Cursor-style IDE with split panes, file tree, Monaco editor |
 | **🌐 Web GUI** | React + Monaco editor with AI chat sidebar |
 | **💬 Interactive Chat** | Persistent AI conversation with fixed logo header |
+| **🖥️ Desktop App** | Native Tauri app — 5.4MB, no Electron bloat |
 | **⚙️ CLI Mode** | One-shot tasks: `uta "fix bug in main.py"` |
 | **🤖 Background Daemon** | Persistent agent running in the background |
 | **📞 Telegram Bot** | Chat with Uta from your phone |
@@ -103,6 +178,9 @@ uta --daemon
 
 # Telegram bot
 uta --telegram
+
+# Desktop app
+uta --desktop
 ```
 
 ---
@@ -147,6 +225,7 @@ uta -i                   Interactive mode
 uta --daemon             Start background daemon
 uta --chat               Interactive chat with daemon
 uta --telegram           Start Telegram bot
+uta --desktop            Launch native Tauri desktop app
 uta --model <model>      Override AI model
 uta --provider <prov>    Override AI provider
 uta -C /path             Set working directory
@@ -166,6 +245,23 @@ uta --magic-doc-scan     Scan for MAGIC DOC files
 ```
 uta/
 ├── uta                  ← CLI entry point (symlink → /usr/local/bin/uta)
+├── setup.py             ← Cross-platform build & install system
+├── src-tauri/           ← Tauri desktop app (Rust + React):
+│   ├── tauri.conf.json  ← App config, window, bundle targets
+│   ├── src/main.rs      ← Entry point
+│   ├── src/lib.rs       ← Plugin host integration + Tauri commands
+│   ├── src/plugin_host.rs ← Native plugin loader (.so/.dylib/.dll)
+│   ├── src/commands.rs  ← Tauri IPC commands
+│   ├── capabilities/    ← Permissions (fs, shell, dialog)
+│   └── icons/           ← App icons (.png, .ico, .icns)
+├── plugins/             ← Native plugin system (Rust/C):
+│   ├── uta-plugin-host/ ← Rust plugin loader CLI
+│   ├── uta-plugin-sdk/  ← C ABI header (uta_plugin.h)
+│   ├── bridge.py        ← Python bridge to plugins
+│   ├── examples/        ← Hello plugin, file-watch plugin
+│   └── Makefile         ← Build + install
+├── uta.desktop          ← Linux .desktop entry
+├── uta.metainfo.xml     ← AppStream metadata
 ├── core.py              ← Agent loop, permissions, cost tracking
 ├── config.py            ← Config (.utarc + settings.json)
 ├── daemon.py            ← Background daemon
@@ -238,19 +334,6 @@ Any provider with an API key works:
 | **Local**     | (none)              | Ollama, llama.cpp           |
 
 Override per session: `uta --model gpt-4o --provider openai "task"`
-
----
-
-## Why Uta?
-
-- **$0.0001 per task** with DeepSeek (vs $0.03+ with Claude API)
-- **$0 forever** with Gemini free tier (2M tokens/day!)
-- **No subscription** — no $20/month for Claude Pro or Cursor
-- **No vendor lock-in** — switch models anytime
-- **6 interfaces** — TUI, Web, CLI, Chat, Daemon, Telegram
-- **MCP extensible** — connect any MCP server for new capabilities
-- **Hard security** — gates can't be talked around by the LLM
-- **Modular** — easy to extend or convert to a persistent agent
 
 ---
 

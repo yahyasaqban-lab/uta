@@ -7,3 +7,11 @@ __pycache__/
 web/dist/
 web/node_modules/
 desktop/node_modules/
+
+# Build artifacts
+dist/
+src-tauri/target/
+plugins/*/target/
+
+# OS files
+Thumbs.db
