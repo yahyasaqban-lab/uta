@@ -64,7 +64,8 @@ A VS Code extension is in the works — stay tuned! Contributions welcome.
 | **⚙️ CLI Mode** | One-shot tasks: `uta "fix bug in main.py"` |
 | **🤖 Background Daemon** | Persistent agent running in the background |
 | **📞 Telegram Bot** | Chat with Uta from your phone |
-| **📋 Task Queue** | Queue and manage multiple tasks |
+| **🗄  Task Queue** | Queue and manage multiple tasks |
+| **🛠  Native Plugins** | Extend Uta with Rust/C plugins (.so/.dylib/.dll) |
 | **🌐 Chrome Extension** | AI side panel for GitHub, Stack Overflow, etc. |
 | **MCP Client** | Connect any MCP server (filesystem, database, browser) |
 | **Git Integration** | Stage, commit, push, PRs, diff viewer |

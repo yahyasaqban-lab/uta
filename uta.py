@@ -54,7 +54,8 @@ def _interactive_menu(cwd, uta_dir):
         ("🖥️  Terminal UI", "Textual-based TUI IDE"),
         ("🌐  Web GUI", "Web IDE (Cursor-competitive)"),
         ("📡  API Server", "API server on port 8765"),
-        ("⚙️  CLI", "Run a direct command"),
+        ("⚙️  CLI", "Run shell commands"),
+        ("🛠  Plugins", "Manage native plugins (Rust/C)"),
         ("🤖  Daemon", "Start/Stop background daemon"),
         ("🚀  Task", "Run a one-shot AI task"),
         ("📋  Queue", "View task queue"),
@@ -183,7 +184,29 @@ def _interactive_menu(cwd, uta_dir):
             except subprocess.TimeoutExpired:
                 print("  Command timed out (120s)")
 
-    elif selected == 5:  # Daemon
+    elif selected == 5:  # Plugins
+        import subprocess as _sp
+        plugin_bin = _sp.run(["which", "uta-plugin"], capture_output=True, text=True).stdout.strip()
+        if not plugin_bin:
+            print(f"  {ESC}[33m⚠ uta-plugin not found!{ESC}[0m")
+            print(f"  Build it: cd plugins && make && make install")
+        else:
+            r = _sp.run([plugin_bin, "list"], capture_output=True, text=True)
+            print(f"  {ESC}[1;36m🔌 Native Plugins{ESC}[0m")
+            print(f"  {ESC}[90m{'─' * 50}{ESC}[0m")
+            if r.stdout.strip():
+                print(f"  {r.stdout.strip()}")
+            else:
+                print(f"  No plugins loaded.")
+                print(f"  Drop .so/.dylib/.dll files in ~/.local/share/uta/plugins/\n")
+            # Show all tools
+            r2 = _sp.run([plugin_bin, "tools"], capture_output=True, text=True)
+            if r2.stdout.strip():
+                print(f"  {ESC}[90mAvailable tools:{ESC}[0m")
+                for line in r2.stdout.strip().split('\n'):
+                    print(f"    {line}")
+
+    elif selected == 6:  # Daemon
         print("""  🤖 Daemon Options:
     1) Start daemon (background)
     2) Stop daemon
@@ -203,7 +226,7 @@ def _interactive_menu(cwd, uta_dir):
             from daemon import daemon_status
             print(f"  {daemon_status()}")
 
-    elif selected == 6:  # Task
+    elif selected == 7:  # Task
         t = input("  Task: ").strip()
         if t:
             from core import Agent
@@ -212,7 +235,7 @@ def _interactive_menu(cwd, uta_dir):
             ag = Agent(cwd=cwd, cfg=cfg)
             print(f"\n  ✅ {ag.run(t)}")
 
-    elif selected == 7:  # Queue
+    elif selected == 8:  # Queue
         from task_queue import TaskQueue
         q = TaskQueue()
         stats = q.stats()
@@ -225,12 +248,12 @@ def _interactive_menu(cwd, uta_dir):
             for t in tasks[:10]:
                 print(f"     [{t.status}] #{t.id}: {t.goal[:60]}")
 
-    elif selected == 8:  # Telegram
+    elif selected == 9:  # Telegram
         from chat import TelegramAdapter
         adapter = TelegramAdapter()
         adapter.run_forever()
 
-    elif selected == 9:  # Help
+    elif selected == 10:  # Help
         print("""
   🐉 Uta — Full CLI Usage
 
