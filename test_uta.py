@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uta v3 — Full smoke test via the Agent itself."""
+"""Uta v7 — Full smoke test via the Agent itself."""
 import sys, os, re
 from pathlib import Path
 
@@ -28,7 +28,7 @@ uta_dir = str(Path.home() / ".openclaw" / "workspace" / "uta")
 sys.path.insert(0, uta_dir)
 os.chdir(uta_dir)
 
-print("=== Uta v3 — Smoke Test ===")
+print("=== Uta v7 — Smoke Test ===")
 print(f"🔑 Key loaded via Hermes config")
 print()
 
