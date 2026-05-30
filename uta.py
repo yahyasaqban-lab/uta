@@ -33,6 +33,50 @@ if str(UTA_DIR) not in sys.path:
 from config import Config
 
 
+def _run_web_api(a, uta_dir, python):
+    """Start API server and optionally the web GUI."""
+    import subprocess, time
+
+    api_proc = subprocess.Popen(
+        [python, str(uta_dir / "server" / "launch.py")],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    time.sleep(2)
+
+    if a.web:
+        web_proc = subprocess.Popen(
+            ["npm", "run", "dev"],
+            cwd=str(uta_dir / "web"),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        print(f"""
+  🐉 Uta v8 — Cursor-Competitive Web IDE
+
+  🌐 Web GUI : http://localhost:3000
+  📡 API     : http://localhost:8765
+
+  Press Ctrl+C to stop both
+        """)
+        try:
+            web_proc.wait()
+        except KeyboardInterrupt:
+            web_proc.kill()
+            api_proc.kill()
+    else:
+        print(f"""
+  🐉 Uta v8 API Server
+
+  📡 http://localhost:8765
+  📖 Endpoints: /api/health, /api/chat, /api/git/*, /api/ai/*, /api/files/*, /api/diff
+
+  Press Ctrl+C to stop
+        """)
+        try:
+            api_proc.wait()
+        except KeyboardInterrupt:
+            api_proc.kill()
+
+
 def main():
     import argparse
 
@@ -88,6 +132,10 @@ def main():
     p.add_argument("--gemini-free", help="Route through Gemini free tier", metavar="PROMPT")
     p.add_argument("--diff", nargs=2, metavar=("FILE_A", "FILE_B"), help="Show side-by-side diff")
     p.add_argument("--magic-doc-scan", help="Scan directory for MAGIC DOC files", metavar="DIR")
+
+    # Web GUI / API
+    p.add_argument("--web", action="store_true", help="Start API server + Web GUI (http://localhost:3000)")
+    p.add_argument("--api", action="store_true", help="Start API server only (http://localhost:8765)")
 
     a = p.parse_args()
 
@@ -371,7 +419,13 @@ def main():
         print(json.dumps(result, indent=2)[:5000])
         return
 
-    # ── Default: Run a task or interactive ──
+    # ── Web GUI / API Server ──
+
+    if a.web or a.api:
+        _run_web_api(a, UTA_DIR, sys.executable)
+        return
+
+    # ── Default: Run a task, interactive, or show menu ──
 
     cfg = Config(cwd)
     if a.model:
@@ -379,11 +433,10 @@ def main():
     if a.provider:
         cfg.set("provider", a.provider)
 
-    from core import Agent
-    ag = Agent(cwd=cwd, mode=mode, cfg=cfg)
-
     if a.interactive or (not a.task and sys.stdin.isatty()):
-        print(f"💻 Uta v3.5 — {cwd}  (model: {ag.model})")
+        from core import Agent
+        ag = Agent(cwd=cwd, mode=mode, cfg=cfg)
+        print(f"💻 Uta v7 — {cwd}  (model: {ag.model})")
         print("Type a task, or /help for commands. Ctrl+C or 'exit' to quit.")
         while True:
             try:
@@ -400,11 +453,73 @@ def main():
                 print("\n👋")
                 break
     elif a.task:
+        from core import Agent
+        ag = Agent(cwd=cwd, mode=mode, cfg=cfg)
         task_str = " ".join(a.task)
         r = ag.run(task_str)
         print(f"\n✅ {r}" if not a.quiet else r)
     else:
-        p.print_help()
+        # Show friendly launch menu
+        print(f"""
+  🐉  Uta v8  —  AI Coding Environment
+
+  ┌────────────────────────────────────────────┐
+  │  1  🌐  Web GUI       (react + monaco)     │
+  │  2  📡  API Server    (port 8765)          │
+  │  3  🖥️  Terminal UI   (textual TUI)        │
+  │  4  💬  Chat          (interactive)        │
+  │  5  🚀  Task          (one-shot)           │
+  │                                            │
+  │  ?  ❓  Help          (all options)        │
+  │  q  ❌  Quit                               │
+  └────────────────────────────────────────────┘
+
+  Usage:  uta <number>     or     uta --flag
+
+  Examples:
+    uta 1          Start the web IDE
+    uta 2          Start API server
+    uta --tui      Terminal-based IDE
+    uta "fix bug"  Run an AI task
+""")
+        try:
+            choice = input("  → ").strip().lower()
+            if choice == "1" or choice == "web":
+                a.web = True
+                return _run_web_api(a, UTA_DIR, sys.executable)
+            elif choice == "2" or choice == "api":
+                a.api = True
+                return _run_web_api(a, UTA_DIR, sys.executable)
+            elif choice == "3" or choice == "tui":
+                from tui import run_tui
+                run_tui(str(cwd))
+                return
+            elif choice == "4" or choice == "chat":
+                from core import Agent
+                ag = Agent(cwd=cwd, mode="allow", cfg=cfg)
+                print(f"💬 Uta interactive — {cwd}  (model: {ag.model})")
+                while True:
+                    t = input("🎯 > ").strip()
+                    if t.lower() in ("quit", "exit", "q"):
+                        break
+                    if t:
+                        print(f"\n✅ {ag.run(t)}\n")
+                return
+            elif choice == "5" or choice == "task":
+                t = input("  Task: ").strip()
+                if t:
+                    from core import Agent
+                    ag = Agent(cwd=cwd, cfg=cfg)
+                    print(f"\n✅ {ag.run(t)}")
+                return
+            elif choice in ("?", "help"):
+                p.print_help()
+                return
+            else:
+                print("  👋 Bye!")
+        except KeyboardInterrupt:
+            print("\n  👋 Bye!")
+        return
 
 
 if __name__ == "__main__":
