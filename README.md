@@ -10,23 +10,62 @@
 
 ---
 
-**Uta** is a self-hosted AI coding agent platform with **6 surfaces**: Terminal, TUI, Web GUI, CLI, Daemon, and Telegram. Give it a task — it reads your code, writes files, runs commands, connects to MCP servers, searches the web, and gets things done.
+**Uta** is a self-hosted AI coding agent platform with **6 surfaces**: Terminal, Chat, TUI, Web GUI, CLI, and daemon. Give it a task — it reads your code, writes files, runs commands, connects to MCP servers, searches the web, and gets things done.
 
 Like Claude Code × Cursor, but: **zero subscription, no vendor lock-in, runs on your own API keys, with multiple interfaces.**
 
 ---
 
+## 📸 Screenshots
+
+| Menu (arrow-key navigable) | Interactive Chat (persistent header) |
+|:---:|:---:|
+| ![Menu](screenshots/menu.svg) | ![Chat](screenshots/chat.svg) |
+
+| Terminal UI (Cursor-style IDE) |
+|:---:|
+| ![TUI](screenshots/tui.svg) |
+
+---
+
+## 🔌 Chrome Extension
+
+Uta comes with a Chrome side panel extension that gives you AI-powered code analysis on any developer site.
+
+**Features:**
+- 🤖 AI chat side panel on GitHub, Stack Overflow, CodePen, Replit
+- 🧠 Analyze code in any PR, issue, or discussion
+- 💾 Persistent conversation history
+- 🎯 Context-aware suggestions
+
+**Install:**
+1. Open `chrome://extensions`
+2. Enable **Developer mode**
+3. Click **Load unpacked** → select `uta/extension/`
+4. Pin the extension and click the icon to open the side panel
+
+Or load it directly: `extension/` directory in this repo.
+
+---
+
+## 📦 VS Code Extension (Coming Soon)
+
+A VS Code extension is in the works — stay tuned! Contributions welcome.
+
+---
+
 ## ✨ Features
 
-| Feature | Description |
+| | |
 |---------|-------------|
 | **🖥️ Terminal UI** | Cursor-style IDE with split panes, file tree, Monaco editor |
 | **🌐 Web GUI** | React + Monaco editor with AI chat sidebar |
-| **💬 Interactive Chat** | Persistent AI conversation in your terminal |
+| **💬 Interactive Chat** | Persistent AI conversation with fixed logo header |
 | **⚙️ CLI Mode** | One-shot tasks: `uta "fix bug in main.py"` |
 | **🤖 Background Daemon** | Persistent agent running in the background |
 | **📞 Telegram Bot** | Chat with Uta from your phone |
 | **📋 Task Queue** | Queue and manage multiple tasks |
+| **🌐 Chrome Extension** | AI side panel for GitHub, Stack Overflow, etc. |
 | **MCP Client** | Connect any MCP server (filesystem, database, browser) |
 | **Git Integration** | Stage, commit, push, PRs, diff viewer |
 | **Plan Mode** | `/plan` → structured plan → `/execute` step by step |
@@ -125,24 +164,32 @@ uta --magic-doc-scan     Scan for MAGIC DOC files
 
 ```
 uta/
-├── uta                  ← CLI entry point
+├── uta                  ← CLI entry point (symlink → /usr/local/bin/uta)
 ├── core.py              ← Agent loop, permissions, cost tracking
 ├── config.py            ← Config (.utarc + settings.json)
 ├── daemon.py            ← Background daemon
 ├── chat.py              ← Terminal & Telegram chat adapters
 ├── task_queue.py        ← Task queue
 ├── tui/                 ← Terminal UI (Textual framework)
-│   ├── app.py           ← Main TUI app
+│   ├── __init__.py      ← Main TUI app (activity bar, sidebar, editor)
+│   ├── theme.py         ← Catppuccin × Cursor dark theme
 │   ├── editor_pane.py   ← Code editor pane
 │   ├── chat_pane.py     ← AI chat pane
 │   ├── file_tree.py     ← File explorer sidebar
 │   └── ...
-├── server/              ← API server
-│   ├── api.py           ← FastAPI endpoints
+├── server/              ← FastAPI backend
+│   ├── api.py           ← REST endpoints (chat, files, git, AI, terminal)
 │   └── launch.py        ← Server launcher
 ├── web/                 ← React web GUI (Monaco editor)
 │   ├── src/
 │   └── public/
+├── extension/           ← Chrome extension (side panel)
+│   ├── manifest.json
+│   ├── background.js
+│   ├── content.js
+│   ├── panel.html
+│   └── icons/
+├── screenshots/         ← README screenshots
 ├── tools/
 │   ├── files.py         ← read/write/edit/grep/glob + history
 │   ├── git.py           ← status/diff/log/commit/push_pr

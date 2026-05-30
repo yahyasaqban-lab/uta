@@ -80,9 +80,9 @@ Screen {{
 
 /* ── Sidebar ── */
 #sidebar {{
-    width: 40;
-    min-width: 28;
-    max-width: 60;
+    width: 56;
+    min-width: 40;
+    max-width: 80;
     height: 1fr;
     background: {SURFACE};
     border-right: solid {BORDER};

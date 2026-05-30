@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="520" viewBox="0 0 760 520">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;display=swap');
+      text { font-family: 'JetBrains Mono', monospace; }
+    </style>
+  </defs>
+  <!-- Window background -->
+  <rect x="0" y="0" width="760" height="520" rx="12" fill="#0d0d1a" stroke="#2a2a4a" stroke-width="1"/>
+  <!-- Title bar -->
+  <rect x="0" y="0" width="760" height="40" rx="12" fill="#1a1a35"/>
+  <rect x="0" y="30" width="760" height="10" fill="#1a1a35"/>
+  <!-- Dots -->
+  <circle cx="20" cy="20" r="6" fill="#ff5f57"/>
+  <circle cx="40" cy="20" r="6" fill="#ffbd2e"/>
+  <circle cx="60" cy="20" r="6" fill="#28c840"/>
+  <!-- Title -->
+  <text x="380" y="24" text-anchor="middle" fill="#6c6c8a" font-size="13">y7@uta — uta</text>
+  <!-- UTA Logo -->
+  <text x="20" y="80" fill="#89b4fa" font-size="15" font-weight="bold" xml:space="preserve">
+    <tspan x="20" dy="0">  ██╗   ██╗████████╗ █████╗</tspan>
+    <tspan x="20" dy="18">  ██║   ██║╚══██╔══╝██╔══██╗</tspan>
+    <tspan x="20" dy="18">  ██║   ██║   ██║   ███████║</tspan>
+    <tspan x="20" dy="18">  ██║   ██║   ██║   ██╔══██║</tspan>
+    <tspan x="20" dy="18">  ╚██████╔╝   ██║   ██║  ██║</tspan>
+    <tspan x="20" dy="18">   ╚═════╝    ╚═╝   ╚═╝  ╚═╝</tspan>
+  </text>
+  <!-- Version -->
+  <text x="20" y="200" fill="#6c7086" font-size="13">  v7 — AI Coding Environment</text>
+  <text x="20" y="220" fill="#6c7086" font-size="13">  Working in: /home/y7/project</text>
+  <!-- Menu items -->
+  <rect x="15" y="240" width="450" height="24" rx="4" fill="#313244"/>
+  <text x="24" y="256" fill="#89b4fa" font-size="13">▶ 💬  Chat</text>
+  <text x="170" y="256" fill="#6c7086" font-size="13">Interactive AI chat session</text>
+  <text x="20" y="280" fill="#cdd6f4" font-size="13">   🖥️  Terminal UI</text>
+  <text x="170" y="280" fill="#6c7086" font-size="13">Textual-based TUI IDE</text>
+  <text x="20" y="304" fill="#cdd6f4" font-size="13">   🌐  Web GUI</text>
+  <text x="170" y="304" fill="#6c7086" font-size="13">Web IDE (Cursor-competitive)</text>
+  <text x="20" y="328" fill="#cdd6f4" font-size="13">   📡  API Server</text>
+  <text x="170" y="328" fill="#6c7086" font-size="13">API server on port 8765</text>
+  <text x="20" y="352" fill="#cdd6f4" font-size="13">   ⚙️  CLI</text>
+  <text x="170" y="352" fill="#6c7086" font-size="13">Run a direct command</text>
+  <text x="20" y="376" fill="#cdd6f4" font-size="13">   🤖  Daemon</text>
+  <text x="170" y="376" fill="#6c7086" font-size="13">Start/Stop background daemon</text>
+  <text x="20" y="400" fill="#cdd6f4" font-size="13">   🚀  Task</text>
+  <text x="170" y="400" fill="#6c7086" font-size="13">Run a one-shot AI task</text>
+  <text x="20" y="424" fill="#cdd6f4" font-size="13">   📋  Queue</text>
+  <text x="170" y="424" fill="#6c7086" font-size="13">View task queue</text>
+  <text x="20" y="448" fill="#cdd6f4" font-size="13">   📞  Telegram</text>
+  <text x="170" y="448" fill="#6c7086" font-size="13">Start Telegram bot</text>
+  <text x="20" y="472" fill="#cdd6f4" font-size="13">   ❓  Help</text>
+  <text x="170" y="472" fill="#6c7086" font-size="13">Show all CLI options</text>
+  <!-- Footer -->
+  <line x1="15" y1="485" x2="745" y2="485" stroke="#2a2a4a" stroke-width="1"/>
+  <text x="20" y="505" fill="#6c7086" font-size="12">  ↑↓ navigate  ↵ select  q quit</text>
+</svg>
