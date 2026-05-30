@@ -16,6 +16,65 @@ Like Claude Code × Cursor, but: **zero subscription, no vendor lock-in, runs on
 
 ---
 
+## 📝 Commands-as-Markdown (New in v7.1.0)
+
+Write commands as plain `.md` files with YAML frontmatter. Drop a file in `~/.uta/commands/` — it auto-registers as `/command-name`.
+
+```markdown
+---
+allowed-tools: Bash(git *), Read(*)
+description: Commit, push, and open a PR
+---
+- Branch: !`git branch --show-current`
+- Task: Commit all changes and push
+```
+
+**Features:** `allowed-tools` scoping, `!`shell injection``, `$ARGUMENTS` passthrough, auto-discovery.
+
+---
+
+## 🔌 Hook System (New in v7.1.0)
+
+Hooks listen to lifecycle events. Place a `hooks/hooks.json` in your plugin dir:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [{
+      "matcher": "Edit|Write",
+      "hooks": [{"type": "command", "command": "python3 scanner.py", "timeout": 10}]
+    }],
+    "Stop": [{
+      "hooks": [{"type": "prompt", "prompt": "Review your changes before exiting."}]
+    }]
+  }
+}
+```
+
+**Events:** `SessionStart`, `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `PreCompact`
+
+**Types:** `command` (run script), `prompt` (inject LLM instruction), `mcp_tool` (call MCP)
+
+---
+
+## 📦 Plugin Manifest (New in v7.1.0)
+
+Drop a `plugin.json` in any plugin directory:
+
+```json
+{
+  "name": "my-plugin",
+  "version": "1.0.0",
+  "commands": "commands/",
+  "hooks": "hooks/hooks.json",
+  "skills": "skills/"
+}
+```
+
+Uta auto-discovers it alongside native `.so`/`.dylib`/`.dll` plugins.
+
+---
+
 ## 📸 Screenshots
 
 | Menu (arrow-key navigable) | Interactive Chat (persistent header) |
@@ -164,6 +223,10 @@ python3 setup.py clean
 | **📞 Telegram Bot** | Chat with Uta from your phone |
 | **🗄  Task Queue** | Queue and manage multiple tasks |
 | **🛠  Native Plugins** | Extend Uta with Rust/C plugins (.so/.dylib/.dll) |
+|| **📝 Commands-as-MD** | Write commands as markdown files — no coding |
+|| **🔌 Hook System** | Lifecycle hooks: PreToolUse, PostToolUse, Stop |
+|| **📦 Plugin Manifest** | plugin.json auto-discovery system |
+|| **🛡️ Security Hooks** | Pre-commit secret scanning via Orphanim |
 | **🌐 Chrome Extension** | AI side panel for GitHub, Stack Overflow, etc. |
 | **MCP Client** | Connect any MCP server (filesystem, database, browser) |
 | **Git Integration** | Stage, commit, push, PRs, diff viewer |
@@ -273,7 +336,9 @@ uta/
 │   ├── tauri.conf.json  ← App config, window, bundle targets
 │   ├── src/main.rs      ← Entry point
 │   ├── src/lib.rs       ← Plugin host integration + Tauri commands
-│   ├── src/plugin_host.rs ← Native plugin loader (.so/.dylib/.dll)
+│   ├── src/plugin_host.rs ← Native + manifest plugin loader
+│   ├── src/hooks.rs     ← Hook system (lifecycle events)
+│   ├── src/command_loader.rs ← Commands-as-Markdown parser
 │   ├── src/commands.rs  ← Tauri IPC commands
 │   ├── capabilities/    ← Permissions (fs, shell, dialog)
 │   └── icons/           ← App icons (.png, .ico, .icns)

@@ -1,0 +1,33 @@
+{
+  "description": "Uta Security Hook — scans for secrets before commit",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "if_condition": "Bash(git commit:*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${UTA_PLUGIN_ROOT}/hooks/scripts/scan_secrets.py",
+            "timeout": 10,
+            "continue_on_block": false
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${UTA_PLUGIN_ROOT}/hooks/scripts/session_summary.py",
+            "timeout": 30,
+            "async_rewake": true,
+            "rewake_message": "Generating session summary for your review...",
+            "rewake_summary": "Session review complete"
+          }
+        ]
+      }
+    ]
+  }
+}

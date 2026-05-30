@@ -2,10 +2,14 @@ use std::sync::Mutex;
 
 mod plugin_host;
 mod commands;
+mod hooks;
+mod command_loader;
 
 /// Uta application state shared across all windows
 pub struct AppState {
     pub plugin_host: Mutex<plugin_host::PluginHost>,
+    pub hook_registry: Mutex<hooks::HookRegistry>,
+    pub command_registry: Mutex<command_loader::CommandRegistry>,
     pub backend_url: String,
 }
 
@@ -19,6 +23,15 @@ fn build_app() -> tauri::App {
     let plugin_dir = dirs_or_default();
     let host = plugin_host::PluginHost::new(&plugin_dir);
 
+    // Initialize hook system
+    hooks_and_commands_dir(&plugin_dir);
+    let hooks_dir = format!("{}/hooks", &plugin_dir);
+    let hook_registry = hooks::HookRegistry::new(&hooks_dir);
+
+    // Initialize command system
+    let commands_dir = format!("{}/commands", &plugin_dir);
+    let command_registry = command_loader::CommandRegistry::new(&commands_dir);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
@@ -27,6 +40,8 @@ fn build_app() -> tauri::App {
         .plugin(tauri_plugin_process::init())
         .manage(AppState {
             plugin_host: Mutex::new(host),
+            hook_registry: Mutex::new(hook_registry),
+            command_registry: Mutex::new(command_registry),
             backend_url,
         })
         .invoke_handler(tauri::generate_handler![
@@ -35,6 +50,9 @@ fn build_app() -> tauri::App {
             commands::run_terminal_command,
             commands::get_app_info,
             commands::get_backend_url,
+            commands::get_hooks_info,
+            commands::get_commands_info,
+            commands::run_command,
         ])
         .on_window_event(|_window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
@@ -81,5 +99,16 @@ fn dirs_or_default() -> String {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         String::new()
+    }
+}
+
+/// Create hooks and commands directories under the plugin dir
+fn hooks_and_commands_dir(plugin_dir: &str) {
+    // Create hooks/commands dirs alongside plugins
+    if let Some(parent) = std::path::Path::new(plugin_dir).parent() {
+        let hooks = parent.join("hooks");
+        let commands = parent.join("commands");
+        let _ = std::fs::create_dir_all(&hooks);
+        let _ = std::fs::create_dir_all(&commands);
     }
 }

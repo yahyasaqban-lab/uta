@@ -1,0 +1,15 @@
+{
+  "name": "uta-security",
+  "version": "1.0.0",
+  "description": "Security scanning hooks and commands for Uta",
+  "author": {
+    "name": "Uta User",
+    "email": "user@example.com"
+  },
+  "homepage": "https://github.com/yahyasaqban-lab/uta",
+  "license": "MIT",
+  "keywords": ["security", "secrets", "audit"],
+  "commands": "commands",
+  "hooks": "hooks/hooks.json",
+  "default_enabled": true
+}
