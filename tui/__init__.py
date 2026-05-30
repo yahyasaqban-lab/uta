@@ -1,5 +1,5 @@
 """
-Uta v6 — TUI: Main Application (v6.5)
+Uta v7 — TUI: Main Application
 
 Cursor/VSCode-inspired layout:
   Activity Bar | Sidebar | Content Area
@@ -77,7 +77,7 @@ class UtaTUI(App):
         yield UtaStatusBar(id="status-bar")
 
     def on_mount(self) -> None:
-        self.title = f"Uta v6 — {self.cwd.name}"
+        self.title = f"Uta v7 — {self.cwd.name}"
         self.sub_title = "AI Coding Environment"
         
         sb = self.query_one("#status-bar", UtaStatusBar)
