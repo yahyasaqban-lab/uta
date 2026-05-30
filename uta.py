@@ -33,6 +33,132 @@ if str(UTA_DIR) not in sys.path:
 from config import Config
 
 
+def _interactive_menu(cwd, uta_dir):
+    """Show an interactive arrow-key navigable menu and execute the selected option."""
+    import sys, tty, termios, os
+
+    items = [
+        ("🌐  Web GUI", "Start the Cursor-competitive web IDE"),
+        ("📡  API Server", "Start API server on port 8765"),
+        ("🖥️  Terminal UI", "Textual-based TUI IDE"),
+        ("💬  Chat", "Interactive AI chat session"),
+        ("🚀  Task", "Run a one-shot AI task"),
+        ("❓  Help", "Show all CLI options"),
+    ]
+
+    def getch():
+        """Read a single character from stdin (raw mode)."""
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setraw(fd)
+            ch = sys.stdin.read(1)
+            if ch == '\x1b':
+                # Check for escape sequence
+                ch2 = sys.stdin.read(1)
+                if ch2 == '[':
+                    ch3 = sys.stdin.read(1)
+                    return f'\x1b[{ch3}'
+                return '\x1b' + ch2
+            return ch
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+    selected = 0
+    # Don't use os.system - use print with ANSI
+    print('\x1b[2J\x1b[H', end='', flush=True)  # Clear screen
+
+    try:
+        while True:
+            # Render
+            print('\x1b[H', end='')  # Home
+            print(f"  \x1b[1;36m🐉  Uta v8  —  AI Coding Environment\x1b[0m\n")
+            print(f"  \x1b[90mWorking in: {cwd}\x1b[0m\n")
+            for i, (label, desc) in enumerate(items):
+                if i == selected:
+                    print(f"  \x1b[7;97m {label:<16} \x1b[27m  \x1b[90m{desc}\x1b[0m")
+                else:
+                    print(f"    \x1b[97m{label:<16}\x1b[0m  \x1b[90m{desc}\x1b[0m")
+            print(f"\n  \x1b[90m↑↓ navigate  ↵ select  q quit\x1b[0m")
+            print(f"\x1b[{len(items) + 5}A", end='')  # Move cursor up
+
+            ch = getch()
+            if ch == '\x1b[A' and selected > 0:      # Up
+                selected -= 1
+            elif ch == '\x1b[B' and selected < len(items) - 1:  # Down
+                selected += 1
+            elif ch in ('\r', '\n'):  # Enter
+                break
+            elif ch.lower() == 'q':
+                print('\x1b[2J\x1b[H', end='', flush=True)
+                print("  👋 Bye!")
+                return
+
+    except KeyboardInterrupt:
+        print('\x1b[2J\x1b[H', end='', flush=True)
+        print("  👋 Bye!")
+        return
+
+    print('\x1b[2J\x1b[H', end='', flush=True)
+
+    # Execute selection
+    label, _ = items[selected]
+    if selected == 0:  # Web GUI
+        _run_web_api(type('a', (), {'web': True, 'api': False})(), uta_dir, sys.executable)
+    elif selected == 1:  # API Server
+        _run_web_api(type('a', (), {'web': False, 'api': True})(), uta_dir, sys.executable)
+    elif selected == 2:  # TUI
+        from tui import run_tui
+        run_tui(str(cwd))
+    elif selected == 3:  # Chat
+        from core import Agent
+        from config import Config
+        cfg = Config(cwd)
+        ag = Agent(cwd=cwd, mode="allow", cfg=cfg)
+        print(f"💬  Uta interactive — {cwd}  (model: {ag.model})")
+        print("  Type a task, or /help for commands. Ctrl+C or 'exit' to quit.\n")
+        while True:
+            try:
+                t = input("  🎯 > ").strip()
+                if t.lower() in ("quit", "exit", "q"):
+                    break
+                if t.lower() in ("help", "/help"):
+                    print(f"\n  Commands: /help, /clear, /model, /cost\n")
+                    continue
+                if t:
+                    result = ag.run(t)
+                    print(f"\n  ✅ {result}\n")
+            except KeyboardInterrupt:
+                print("\n  👋 Bye!")
+                break
+    elif selected == 4:  # Task
+        t = input("  Task: ").strip()
+        if t:
+            from core import Agent
+            from config import Config
+            cfg = Config(cwd)
+            ag = Agent(cwd=cwd, cfg=cfg)
+            print(f"\n  ✅ {ag.run(t)}")
+    elif selected == 5:  # Help
+        print("""
+  🐉 Uta — Full CLI Usage
+
+  uta <task>               Run a task
+  uta --web                Start Web GUI + API server
+  uta --api                Start API server only
+  uta --tui                Terminal UI (Cursor-style IDE)
+  uta -i                   Interactive mode
+  uta --daemon             Start background daemon
+  uta --chat               Interactive chat with daemon
+  uta --telegram           Start Telegram bot
+  uta --model <model>      Override AI model
+  uta --provider <prov>    Override AI provider
+  uta -C /path             Set working directory
+
+  Full docs: https://github.com/yahyasaqban-lab/uta
+        """)
+
+
 def _run_web_api(a, uta_dir, python):
     """Start API server and optionally the web GUI."""
     import subprocess, time
@@ -459,66 +585,7 @@ def main():
         r = ag.run(task_str)
         print(f"\n✅ {r}" if not a.quiet else r)
     else:
-        # Show friendly launch menu
-        print(f"""
-  🐉  Uta v8  —  AI Coding Environment
-
-  ┌────────────────────────────────────────────┐
-  │  1  🌐  Web GUI       (react + monaco)     │
-  │  2  📡  API Server    (port 8765)          │
-  │  3  🖥️  Terminal UI   (textual TUI)        │
-  │  4  💬  Chat          (interactive)        │
-  │  5  🚀  Task          (one-shot)           │
-  │                                            │
-  │  ?  ❓  Help          (all options)        │
-  │  q  ❌  Quit                               │
-  └────────────────────────────────────────────┘
-
-  Usage:  uta <number>     or     uta --flag
-
-  Examples:
-    uta 1          Start the web IDE
-    uta 2          Start API server
-    uta --tui      Terminal-based IDE
-    uta "fix bug"  Run an AI task
-""")
-        try:
-            choice = input("  → ").strip().lower()
-            if choice == "1" or choice == "web":
-                a.web = True
-                return _run_web_api(a, UTA_DIR, sys.executable)
-            elif choice == "2" or choice == "api":
-                a.api = True
-                return _run_web_api(a, UTA_DIR, sys.executable)
-            elif choice == "3" or choice == "tui":
-                from tui import run_tui
-                run_tui(str(cwd))
-                return
-            elif choice == "4" or choice == "chat":
-                from core import Agent
-                ag = Agent(cwd=cwd, mode="allow", cfg=cfg)
-                print(f"💬 Uta interactive — {cwd}  (model: {ag.model})")
-                while True:
-                    t = input("🎯 > ").strip()
-                    if t.lower() in ("quit", "exit", "q"):
-                        break
-                    if t:
-                        print(f"\n✅ {ag.run(t)}\n")
-                return
-            elif choice == "5" or choice == "task":
-                t = input("  Task: ").strip()
-                if t:
-                    from core import Agent
-                    ag = Agent(cwd=cwd, cfg=cfg)
-                    print(f"\n✅ {ag.run(t)}")
-                return
-            elif choice in ("?", "help"):
-                p.print_help()
-                return
-            else:
-                print("  👋 Bye!")
-        except KeyboardInterrupt:
-            print("\n  👋 Bye!")
+        _interactive_menu(cwd, UTA_DIR)
         return
 
 
