@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600">
+  <defs>
+    <style>@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;display=swap');text{font-family:'JetBrains Mono',monospace;}</style>
+  </defs>
+  <rect x="0" y="0" width="900" height="600" rx="12" fill="#1e1e2e" stroke="#45475a" stroke-width="1"/>
+  <rect x="0" y="0" width="900" height="40" rx="12" fill="#11111b"/>
+  <rect x="0" y="30" width="900" height="10" fill="#11111b"/>
+  <circle cx="20" cy="20" r="6" fill="#ff5f57"/>
+  <circle cx="40" cy="20" r="6" fill="#ffbd2e"/>
+  <circle cx="60" cy="20" r="6" fill="#28c840"/>
+  <text x="450" y="24" text-anchor="middle" fill="#6c7086" font-size="13">Uta v7 — project  (TUI)</text>
+
+  <!-- Activity Bar -->
+  <rect x="0" y="40" width="36" height="560" fill="#14141e"/>
+  <text x="18" y="80" text-anchor="middle" fill="#89b4fa" font-size="16">📁</text>
+  <text x="18" y="120" text-anchor="middle" fill="#6c7086" font-size="16">🔍</text>
+  <text x="18" y="160" text-anchor="middle" fill="#6c7086" font-size="16">🔌</text>
+  <text x="18" y="200" text-anchor="middle" fill="#6c7086" font-size="16">⚙️</text>
+
+  <!-- Sidebar -->
+  <rect x="36" y="40" width="220" height="560" fill="#181825"/>
+  <rect x="36" y="40" width="220" height="28" fill="#181825"/>
+  <text x="48" y="58" fill="#6c7086" font-size="11" font-weight="bold">   EXPLORER</text>
+  <line x1="36" y1="68" x2="256" y2="68" stroke="#313244" stroke-width="1"/>
+
+  <text x="48" y="88" fill="#89b4fa" font-size="12">📁 project</text>
+  <text x="64" y="108" fill="#cdd6f4" font-size="12">  📄 auth.py</text>
+  <text x="64" y="128" fill="#cdd6f4" font-size="12">  📄 main.py</text>
+  <text x="64" y="148" fill="#cdd6f4" font-size="12">  📄 config.py</text>
+  <text x="64" y="168" fill="#cdd6f4" font-size="12">  📁 tests/</text>
+  <text x="80" y="188" fill="#cdd6f4" font-size="12">  📄 test_auth.py</text>
+  <text x="80" y="208" fill="#cdd6f4" font-size="12">  📄 test_api.py</text>
+  <text x="64" y="228" fill="#cdd6f4" font-size="12">  📄 package.json</text>
+  <text x="64" y="248" fill="#cdd6f4" font-size="12">  📄 Dockerfile</text>
+  <text x="64" y="268" fill="#cdd6f4" font-size="12">  📄 .env.example</text>
+
+  <!-- Content area -->
+  <rect x="256" y="40" width="644" height="520" fill="#1e1e2e"/>
+  <!-- Editor tabs -->
+  <rect x="256" y="40" width="644" height="32" fill="#11111b"/>
+  <rect x="256" y="40" width="100" height="32" fill="#313244" rx="4"/>
+  <text x="268" y="60" fill="#cdd6f4" font-size="12">📝 auth.py</text>
+  <text x="366" y="60" fill="#6c7086" font-size="12">💬 Chat</text>
+  <line x1="256" y1="72" x2="900" y2="72" stroke="#313244" stroke-width="1"/>
+
+  <!-- Code lines -->
+  <text x="270" y="100" fill="#6c7086" font-size="12"> 1</text>
+  <text x="284" y="100" fill="#6c7086" font-size="12">import jwt</text>
+  <text x="270" y="120" fill="#6c7086" font-size="12"> 2</text>
+  <text x="284" y="120" fill="#6c7086" font-size="12">from datetime import datetime, timedelta</text>
+  <text x="270" y="140" fill="#6c7086" font-size="12"> 3</text>
+  <text x="284" y="140" fill="#cdd6f4" font-size="12"/>
+
+  <text x="270" y="160" fill="#6c7086" font-size="12"> 4</text>
+  <text x="284" y="160" fill="#cdd6f4" font-size="12">def validate_token(token: str) -> bool:</text>
+  <text x="270" y="180" fill="#6c7086" font-size="12"> 5</text>
+  <text x="284" y="180" fill="#cdd6f4" font-size="12">    try:</text>
+  <text x="270" y="200" fill="#6c7086" font-size="12"> 6</text>
+  <text x="300" y="200" fill="#cdd6f4" font-size="12">payload = jwt.decode(token, SECRET, algorithms=["HS256"])</text>
+  <text x="270" y="220" fill="#6c7086" font-size="12"> 7</text>
+  <text x="300" y="220" fill="#cdd6f4" font-size="12">return payload.get("exp") > datetime.utcnow()</text>
+  <text x="270" y="240" fill="#6c7086" font-size="12"> 8</text>
+  <text x="284" y="240" fill="#f38ba8" font-size="12">    except jwt.ExpiredSignatureError:</text>
+  <text x="270" y="260" fill="#6c7086" font-size="12"> 9</text>
+  <text x="300" y="260" fill="#cdd6f4" font-size="12">return False</text>
+
+  <!-- Chat sidebar -->
+  <rect x="660" y="72" width="240" height="488" fill="#181825"/>
+  <rect x="660" y="72" width="240" height="28" fill="#1e1e2e"/>
+  <text x="670" y="90" fill="#cdd6f4" font-size="12">💬 Chat</text>
+  <text x="730" y="90" fill="#a6e3a1" font-size="12">●</text>
+
+  <text x="668" y="120" fill="#a6e3a1" font-size="11">You:</text>
+  <text x="668" y="138" fill="#cdd6f4" font-size="11">Fix the auth bug</text>
+  <text x="668" y="162" fill="#89b4fa" font-size="11">Uta:</text>
+  <text x="668" y="180" fill="#cdd6f4" font-size="11">Found it! Line 42 uses</text>
+  <text x="668" y="195" fill="#cdd6f4" font-size="11">== instead of !=</text>
+  <text x="668" y="218" fill="#a6e3a1" font-size="11">You:</text>
+  <text x="668" y="236" fill="#cdd6f4" font-size="11">Run tests</text>
+  <text x="668" y="260" fill="#89b4fa" font-size="11">Uta:</text>
+  <text x="668" y="278" fill="#a6e3a1" font-size="11">15 passed ✅</text>
+
+  <rect x="664" y="500" width="230" height="30" rx="4" fill="#313244"/>
+  <text x="674" y="520" fill="#6c7086" font-size="11">Ask Uta...</text>
+
+  <!-- Bottom panel -->
+  <rect x="256" y="520" width="404" height="80" fill="#313244"/>
+  <rect x="256" y="520" width="404" height="28" fill="#181825"/>
+  <text x="268" y="538" fill="#89b4fa" font-size="11">■ TERMINAL</text>
+  <text x="340" y="538" fill="#6c7086" font-size="11">PROBLEMS</text>
+  <text x="420" y="538" fill="#6c7086" font-size="11">OUTPUT</text>
+  <text x="540" y="548" fill="#a6e3a1" font-size="11">$ pytest — 15 passed</text>
+
+  <!-- Status bar -->
+  <rect x="0" y="585" width="900" height="15" fill="#11111b"/>
+  <text x="12" y="595" fill="#89b4fa" font-size="10">UTA v7</text>
+  <text x="80" y="595" fill="#6c7086" font-size="10">auth.py</text>
+  <text x="340" y="595" fill="#a6e3a1" font-size="10">✅ 0 problems</text>
+  <text x="550" y="595" fill="#f9e2af" font-size="10">Ln 9  Col 28</text>
+  <text x="780" y="595" fill="#6c7086" font-size="10">UTF-8</text>
+</svg>

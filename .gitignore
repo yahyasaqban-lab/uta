@@ -1,0 +1,23 @@
+.pyc
+__pycache__/
+*.pyc
+.uta/
+.DS_Store
+.venv/
+web/dist/
+web/node_modules/
+desktop/node_modules/
+
+# Build artifacts
+dist/
+src-tauri/target/
+plugins/*/target/
+
+# Android build outputs (keep source files)
+src-tauri/gen/android/**/build/
+*.apk
+*.aab
+*.apk.idsig
+
+# OS files
+Thumbs.db

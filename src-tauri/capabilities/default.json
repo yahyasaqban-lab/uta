@@ -1,0 +1,31 @@
+{
+  "identifier": "default",
+  "description": "Default capability set for Uta",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "shell:default",
+    "dialog:default",
+    "fs:default",
+    "process:default",
+    {
+      "identifier": "fs:allow-read",
+      "allow": [{ "path": "$HOME/**" }]
+    },
+    {
+      "identifier": "fs:allow-write",
+      "allow": [{ "path": "$HOME/**" }]
+    },
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "uta-terminal",
+          "cmd": "*",
+          "args": true
+        }
+      ]
+    }
+  ]
+}

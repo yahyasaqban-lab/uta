@@ -1,0 +1,13 @@
+Version: 1.0
+Name: Uta
+Summary: AI Coding Agent Platform
+Description: |
+  Uta is a cross-platform AI coding agent with a native plugin system.
+  Features:
+  - Desktop app (Tauri + React)
+  - Terminal UI
+  - Web GUI
+  - Native plugin system (Rust/C/C++)
+  
+License: MIT
+URL: https://github.com/yahyasaqban-lab/uta

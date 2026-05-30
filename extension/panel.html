@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Uta AI</title>
+  <style>
+    :root {
+      --bg: #1e1e2e; --surface: #181825; --overlay: #313244;
+      --text: #cdd6f4; --sub: #a6adc8; --muted: #6c7086;
+      --blue: #89b4fa; --green: #a6e3a1; --border: #45475a;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg); color: var(--text);
+      width: 100%; height: 100vh; display: flex; flex-direction: column;
+    }
+    .header {
+      padding: 12px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px; font-weight: 600;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .header span { color: var(--blue); }
+    .chat-area {
+      flex: 1; padding: 12px; overflow-y: auto;
+      font-size: 13px; line-height: 1.5;
+    }
+    .msg { margin-bottom: 12px; }
+    .msg-label { font-weight: 600; margin-bottom: 4px; }
+    .msg-text { color: var(--sub); white-space: pre-wrap; }
+    .input-area {
+      padding: 8px 12px;
+      border-top: 1px solid var(--border);
+      display: flex; gap: 8px;
+    }
+    input {
+      flex: 1; padding: 8px 12px;
+      background: var(--overlay); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--text); font-size: 13px;
+      outline: none;
+    }
+    input:focus { border-color: var(--blue); }
+    button {
+      padding: 8px 16px; background: var(--blue); color: var(--bg);
+      border: none; border-radius: 6px; font-size: 13px; font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.85; }
+    .context-info {
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 11px; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    🐉 <span>Uta</span> AI Coding Assistant
+  </div>
+  <div class="context-info" id="context">No context loaded</div>
+  <div class="chat-area" id="chat">
+    <div class="msg">
+      <div class="msg-label" style="color: var(--blue)">🤖 Uta</div>
+      <div class="msg-text">Hello! I can help with code on this page.</div>
+    </div>
+  </div>
+  <div class="input-area">
+    <input id="input" placeholder="Ask about code..." />
+    <button id="send">Send</button>
+  </div>
+  <script>
+    const API = 'http://localhost:8765/api'
+    const chat = document.getElementById('chat')
+    const input = document.getElementById('input')
+    const contextEl = document.getElementById('context')
+
+    // Get page context
+    chrome.runtime.sendMessage({ type: 'PAGE_CONTEXT' }, (resp) => {
+      if (resp?.context?.file) {
+        contextEl.textContent = `📄 ${resp.context.file}`
+      } else if (resp?.context?.question) {
+        contextEl.textContent = `❓ ${resp.context.question}`
+      }
+    })
+
+    async function sendMessage(text) {
+      const msgDiv = document.createElement('div')
+      msgDiv.className = 'msg'
+      msgDiv.innerHTML = `<div class="msg-label" style="color: var(--green)">👤 You</div><div class="msg-text">${escapeHtml(text)}</div>`
+      chat.appendChild(msgDiv)
+
+      try {
+        const res = await fetch(API + '/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text }),
+        })
+        const data = await res.json()
+        const respDiv = document.createElement('div')
+        respDiv.className = 'msg'
+        respDiv.innerHTML = `<div class="msg-label" style="color: var(--blue)">🤖 Uta</div><div class="msg-text">${escapeHtml(data.response || 'No response')}</div>`
+        chat.appendChild(respDiv)
+      } catch (e) {
+        const errDiv = document.createElement('div')
+        errDiv.className = 'msg'
+        errDiv.innerHTML = `<div class="msg-label" style="color: #f38ba8">⚠ Error</div><div class="msg-text">Make sure Uta server is running on port 8765.</div>`
+        chat.appendChild(errDiv)
+      }
+      chat.scrollTop = chat.scrollHeight
+    }
+
+    document.getElementById('send').onclick = () => {
+      if (input.value.trim()) { sendMessage(input.value); input.value = '' }
+    }
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') { sendMessage(input.value); input.value = '' }
+    }
+
+    function escapeHtml(text) {
+      return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    }
+  </script>
+</body>
+</html>

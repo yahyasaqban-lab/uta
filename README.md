@@ -1,0 +1,375 @@
+
+    ██╗   ██╗████████╗ █████╗ 
+    ██║   ██║╚══██╔══╝██╔══██╗
+    ██║   ██║   ██║   ███████║
+    ██║   ██║   ██║   ██╔══██║
+    ╚██████╔╝   ██║   ██║  ██║
+     ╚═════╝    ╚═╝   ╚═╝  ╚═╝
+
+  **Uta v7 — AI Coding Agent Platform** 🐉
+
+---
+
+**Uta** is a self-hosted AI coding agent platform with **6 surfaces**: Terminal, Chat, TUI, Web GUI, CLI, and daemon. Give it a task — it reads your code, writes files, runs commands, connects to MCP servers, searches the web, and gets things done.
+
+Like Claude Code × Cursor, but: **zero subscription, no vendor lock-in, runs on your own API keys, with multiple interfaces.**
+
+---
+
+## 📸 Screenshots
+
+| Menu (arrow-key navigable) | Interactive Chat (persistent header) |
+|:---:|:---:|
+| ![Menu](screenshots/menu.svg) | ![Chat](screenshots/chat.svg) |
+
+| Terminal UI (Cursor-style IDE) |
+|:---:|
+| ![TUI](screenshots/tui.svg) |
+
+---
+
+## 🔌 Chrome Extension
+
+Uta comes with a Chrome side panel extension that gives you AI-powered code analysis on any developer site.
+
+**Features:**
+- 🤖 AI chat side panel on GitHub, Stack Overflow, CodePen, Replit
+- 🧠 Analyze code in any PR, issue, or discussion
+- 💾 Persistent conversation history
+- 🎯 Context-aware suggestions
+
+**Install:**
+1. Open `chrome://extensions`
+2. Enable **Developer mode**
+3. Click **Load unpacked** → select `uta/extension/`
+4. Pin the extension and click the icon to open the side panel
+
+Or load it directly: `extension/` directory in this repo.
+
+---
+
+## 📦 VS Code Extension (Coming Soon)
+
+A VS Code extension is in the works — stay tuned! Contributions welcome.
+
+---
+
+## 📱 Mobile Apps
+
+Uta runs on **Android** (APK) and **iOS** (coming soon) via [Tauri Mobile](https://tauri.app/start/mobile/) — same Rust backend, native platform rendering.
+
+### 📦 Downloads
+
+| Platform | Format | File |
+|----------|--------|------|
+| **Android** | `.apk` | Build from source — see below |
+| **Linux** | `.deb` | `dist/Uta_7.0.0_amd64.deb` |
+| **Linux** | `.rpm` | `dist/Uta-7.0.0-1.x86_64.rpm` |
+| **Windows** | `.msi` | Build via `python3 setup.py msi` |
+| **macOS** | `.dmg` | Build via `python3 setup.py dmg` |
+
+```bash
+# Install on Android (sideload)
+# Build APK, transfer to phone, open the file
+
+# Install on Debian/Ubuntu
+sudo dpkg -i dist/Uta_7.0.0_amd64.deb
+
+# Or one-command build + install
+python3 setup.py install
+```
+
+### 🔧 Building for Android
+
+```bash
+# Prerequisites
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/android-sdk
+
+# Build signed APK
+npx tauri android build
+
+# APK output:
+# src-tauri/gen/android/app/build/outputs/apk/universal/release/
+```
+
+### 🔧 Building for iOS (macOS only)
+
+```bash
+# Requires Xcode + iOS SDK
+npx tauri ios build
+```
+
+The desktop app includes:
+- 🌐 **Full React IDE** with Monaco editor
+- 🔌 **Native plugin system** (loads `.so`/`.dylib`/`.dll`)
+- 🖥️ **Integrated terminal** (real PTY)
+- 🔧 **File system access** with native dialogs
+- ⚡ **Rust backend** — fast, memory-safe, low overhead
+
+### 🔌 Native Plugin System
+
+Write plugins in **Rust, C, C++, or any language that exports C ABI**:
+
+```bash
+# List loaded plugins
+uta-plugin list
+
+# Call a plugin tool
+uta-plugin call hello greet '{"name":"Yahya"}'
+# → "Hello, Yahya! 👋"
+```
+
+Plugins go in `~/.local/share/uta/plugins/` and expose tools via C ABI:
+- `uta_plugin_info()` — metadata
+- `uta_plugin_tools()` — tool definitions  
+- `uta_plugin_init()` — initialization
+- `uta_plugin_call()` — tool execution
+
+### 🏗️ Building from Source
+
+```bash
+# Prerequisites
+rustup install 1.95
+npm install -g @tauri-apps/cli
+
+# Build everything
+python3 setup.py
+
+# Or build specific targets
+python3 setup.py deb    # .deb for Debian/Ubuntu
+python3 setup.py rpm    # .rpm for Fedora/RHEL
+python3 setup.py msi    # .msi for Windows (needs Windows)
+python3 setup.py dmg    # .dmg for macOS (needs macOS)
+
+# Development mode (hot reload)
+python3 setup.py dev
+
+# Clean
+python3 setup.py clean
+```
+
+---
+
+## ✨ Features
+
+| | |
+|---------|-------------|
+| **🖥️ Terminal UI** | Cursor-style IDE with split panes, file tree, Monaco editor |
+| **🌐 Web GUI** | React + Monaco editor with AI chat sidebar |
+| **💬 Interactive Chat** | Persistent AI conversation with fixed logo header |
+| **🖥️ Desktop App** | Native Tauri app — 5.4MB, no Electron bloat |
+| **⚙️ CLI Mode** | One-shot tasks: `uta "fix bug in main.py"` |
+| **🤖 Background Daemon** | Persistent agent running in the background |
+| **📞 Telegram Bot** | Chat with Uta from your phone |
+| **🗄  Task Queue** | Queue and manage multiple tasks |
+| **🛠  Native Plugins** | Extend Uta with Rust/C plugins (.so/.dylib/.dll) |
+| **🌐 Chrome Extension** | AI side panel for GitHub, Stack Overflow, etc. |
+| **MCP Client** | Connect any MCP server (filesystem, database, browser) |
+| **Git Integration** | Stage, commit, push, PRs, diff viewer |
+| **Plan Mode** | `/plan` → structured plan → `/execute` step by step |
+| **LSP Diagnostics** | Real-time code diagnostics (pyright, tsc) |
+| **File History** | Auto-snapshots before every file edit |
+| **Cron Scheduling** | In-process cron for recurring tasks |
+| **Persistent Memory** | Cross-session memory with daily notes |
+| **Web Search** | DuckDuckGo + URL fetching built-in |
+| **Smart Compaction** | Auto-compacts context at 60K/120K with summaries |
+| **Security Guardrails** | Permission modes: ask / allow / deny |
+
+---
+
+## Quick Start
+
+```bash
+# Run anything — no install needed if `uta` is in PATH
+uta "Fix all bugs in main.py"
+
+# Interactive chat
+uta -i
+
+# Cursor-style TUI
+uta --tui
+
+# Web GUI (http://localhost:3000)
+uta --web
+
+# API server only (http://localhost:8765)
+uta --api
+
+# Background daemon
+uta --daemon
+
+# Telegram bot
+uta --telegram
+
+# Desktop app
+uta --desktop
+```
+
+---
+
+## Menu (No Args)
+
+Just run `uta` with no arguments to get an interactive menu:
+
+```
+  _______  _______  _______
+ |   |   ||_     _||   _   |
+ |   |   |  |   |  |       |
+ |_______|  |___|  |___|___|
+
+  v7 — AI Coding Environment
+  Working in: /home/you/project
+
+  ▶ 💬  Chat             Interactive AI chat session
+    🖥️  Terminal UI     Textual-based TUI IDE
+    🌐  Web GUI          Web IDE (Cursor-competitive)
+    📡  API Server       API server on port 8765
+    ⚙️  CLI              Run a direct command
+    🤖  Daemon           Start/Stop background daemon
+    🚀  Task             Run a one-shot AI task
+    📋  Queue            View task queue
+    📞  Telegram         Start Telegram bot
+    ❓  Help             Show all CLI options
+
+  ↑↓ navigate  ↵ select  q quit
+```
+
+---
+
+## Full CLI Usage
+
+```bash
+uta <task>               Run a task
+uta --web                Start Web GUI + API server
+uta --api                Start API server only
+uta --tui                Terminal UI (Cursor-style IDE)
+uta -i                   Interactive mode
+uta --daemon             Start background daemon
+uta --chat               Interactive chat with daemon
+uta --telegram           Start Telegram bot
+uta --desktop            Launch native Tauri desktop app
+uta --model <model>      Override AI model
+uta --provider <prov>    Override AI provider
+uta -C /path             Set working directory
+uta --diff <a> <b>       Side-by-side file diff
+uta --queue              View task queue
+uta --status             Daemon status
+uta --stop               Stop daemon
+uta --gemini-ping        Test Gemini API connection
+uta --gemini-free <txt>  Route through Gemini free tier
+uta --magic-doc-scan     Scan for MAGIC DOC files
+```
+
+---
+
+## Architecture
+
+```
+uta/
+├── uta                  ← CLI entry point (symlink → /usr/local/bin/uta)
+├── setup.py             ← Cross-platform build & install system
+├── src-tauri/           ← Tauri desktop app (Rust + React):
+│   ├── tauri.conf.json  ← App config, window, bundle targets
+│   ├── src/main.rs      ← Entry point
+│   ├── src/lib.rs       ← Plugin host integration + Tauri commands
+│   ├── src/plugin_host.rs ← Native plugin loader (.so/.dylib/.dll)
+│   ├── src/commands.rs  ← Tauri IPC commands
+│   ├── capabilities/    ← Permissions (fs, shell, dialog)
+│   └── icons/           ← App icons (.png, .ico, .icns)
+├── plugins/             ← Native plugin system (Rust/C):
+│   ├── uta-plugin-host/ ← Rust plugin loader CLI
+│   ├── uta-plugin-sdk/  ← C ABI header (uta_plugin.h)
+│   ├── bridge.py        ← Python bridge to plugins
+│   ├── examples/        ← Hello plugin, file-watch plugin
+│   └── Makefile         ← Build + install
+├── uta.desktop          ← Linux .desktop entry
+├── uta.metainfo.xml     ← AppStream metadata
+├── core.py              ← Agent loop, permissions, cost tracking
+├── config.py            ← Config (.utarc + settings.json)
+├── daemon.py            ← Background daemon
+├── chat.py              ← Terminal & Telegram chat adapters
+├── task_queue.py        ← Task queue
+├── tui/                 ← Terminal UI (Textual framework)
+│   ├── __init__.py      ← Main TUI app (activity bar, sidebar, editor)
+│   ├── theme.py         ← Catppuccin × Cursor dark theme
+│   ├── editor_pane.py   ← Code editor pane
+│   ├── chat_pane.py     ← AI chat pane
+│   ├── file_tree.py     ← File explorer sidebar
+│   └── ...
+├── server/              ← FastAPI backend
+│   ├── api.py           ← REST endpoints (chat, files, git, AI, terminal)
+│   └── launch.py        ← Server launcher
+├── web/                 ← React web GUI (Monaco editor)
+│   ├── src/
+│   └── public/
+├── extension/           ← Chrome extension (side panel)
+│   ├── manifest.json
+│   ├── background.js
+│   ├── content.js
+│   ├── panel.html
+│   └── icons/
+├── screenshots/         ← README screenshots
+├── tools/
+│   ├── files.py         ← read/write/edit/grep/glob + history
+│   ├── git.py           ← status/diff/log/commit/push_pr
+│   ├── web.py           ← search + fetch
+│   ├── mcp.py           ← MCP client
+│   ├── lsp.py           ← LSP diagnostics
+│   ├── code_review.py   ← PR review
+│   └── diff_view.py     ← Side-by-side diff
+├── services/
+│   ├── gemini.py        ← Gemini free tier router
+│   └── ...
+├── memory.py            ← Persistent session memory
+├── plan.py              ← Plan mode (/plan + /execute)
+├── orchestrator.py      ← Multi-agent orchestration
+├── watcher.py           ← File watcher
+├── diff_viewer.py       ← Enhanced diff viewer
+└── test_uta.py          ← Smoke test suite
+```
+
+---
+
+## Permission Modes
+
+```bash
+uta "run script"                         # Ask before each command (default)
+export UTA_MODE=allow; uta "deploy..."   # Auto-approve all commands
+export UTA_MODE=deny;  uta "read files"  # Block all commands, read-only
+uta -i                                   # Interactive (auto-allow)
+```
+
+---
+
+## Models
+
+Any provider with an API key works:
+
+| Provider   | Env Var               | Example Model               |
+|------------|-----------------------|-----------------------------|
+| **DeepSeek**  | `DEEPSEEK_API_KEY`  | `deepseek-chat`             |
+| **OpenRouter**| `OPENROUTER_API_KEY`| Any model via OpenRouter    |
+| **OpenAI**    | `OPENAI_API_KEY`    | `gpt-4o`, `gpt-4o-mini`    |
+| **Anthropic** | `ANTHROPIC_API_KEY` | `claude-sonnet-4`           |
+| **Gemini**    | `GEMINI_API_KEY`    | `gemini-2.0-flash` (free!)  |
+| **Groq**      | `GROQ_API_KEY`      | `llama-3.3-70b` (fast!)     |
+| **Local**     | (none)              | Ollama, llama.cpp           |
+
+Override per session: `uta --model gpt-4o --provider openai "task"`
+
+---
+
+## Testing
+
+```bash
+python3 test_uta.py
+```
+
+Runs: config load → module imports → agent init → tool registry → git tools → file ops → LSP → diff → memory → hooks → planner → live API calls.
+
+---
+
+## License
+
+MIT — do whatever you want with it.

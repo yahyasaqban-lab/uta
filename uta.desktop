@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Uta
+GenericName=AI Coding Agent
+Comment=AI-powered coding environment with plugin system
+Exec=uta
+Icon=uta
+Terminal=false
+Categories=Development;IDE;AI;
+Keywords=ai;coding;editor;plugin;
+StartupWMClass=Uta
+MimeType=text/plain;text/x-python;text/javascript;

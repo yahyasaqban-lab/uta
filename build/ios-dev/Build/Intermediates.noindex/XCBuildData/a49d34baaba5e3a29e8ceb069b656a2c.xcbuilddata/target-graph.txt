@@ -1,0 +1,2 @@
+Target dependency graph (1 target)
+Target 'uta_iOS' in project 'uta' (no dependencies)

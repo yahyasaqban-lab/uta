@@ -1,0 +1,18 @@
+[package]
+name = "uta-plugin-host"
+version = "7.0.0"
+edition = "2021"
+description = "Uta Native Plugin System — load .so/.dylib/.dll plugins"
+
+[[bin]]
+name = "uta-plugin"
+path = "src/main.rs"
+
+[lib]
+name = "uta_plugin_host"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libloading = "0.8"
