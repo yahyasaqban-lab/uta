@@ -54,27 +54,50 @@ A VS Code extension is in the works — stay tuned! Contributions welcome.
 
 ---
 
-## 🖥️ Desktop App (Native)
+## 📱 Mobile Apps
 
-Uta now comes as a **native desktop application** built with [Tauri](https://tauri.app) — a tiny, fast Rust wrapper around your system's webview.
+Uta runs on **Android** (APK) and **iOS** (coming soon) via [Tauri Mobile](https://tauri.app/start/mobile/) — same Rust backend, native platform rendering.
 
-**No Electron bloat:** 5.4MB .deb vs 150MB+ for Electron apps.
-
-### 📦 Installers
+### 📦 Downloads
 
 | Platform | Format | File |
 |----------|--------|------|
+| **Android** | `.apk` | Build from source — see below |
 | **Linux** | `.deb` | `dist/Uta_7.0.0_amd64.deb` |
 | **Linux** | `.rpm` | `dist/Uta-7.0.0-1.x86_64.rpm` |
 | **Windows** | `.msi` | Build via `python3 setup.py msi` |
 | **macOS** | `.dmg` | Build via `python3 setup.py dmg` |
 
 ```bash
+# Install on Android (sideload)
+# Build APK, transfer to phone, open the file
+
 # Install on Debian/Ubuntu
 sudo dpkg -i dist/Uta_7.0.0_amd64.deb
 
 # Or one-command build + install
 python3 setup.py install
+```
+
+### 🔧 Building for Android
+
+```bash
+# Prerequisites
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/android-sdk
+
+# Build signed APK
+npx tauri android build
+
+# APK output:
+# src-tauri/gen/android/app/build/outputs/apk/universal/release/
+```
+
+### 🔧 Building for iOS (macOS only)
+
+```bash
+# Requires Xcode + iOS SDK
+npx tauri ios build
 ```
 
 The desktop app includes:

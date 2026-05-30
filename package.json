@@ -1,0 +1,8 @@
+{
+  "name": "uta",
+  "private": true,
+  "version": "7.0.0",
+  "scripts": {
+    "tauri": "npx tauri"
+  }
+}

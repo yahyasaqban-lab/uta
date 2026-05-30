@@ -9,8 +9,8 @@ pub struct AppState {
     pub backend_url: String,
 }
 
-/// Initialize and run the Tauri application
-pub fn run() {
+/// Build the Tauri application (used by both desktop and mobile)
+fn build_app() -> tauri::App {
     // Default backend URL (can be overridden via environment)
     let backend_url = std::env::var("UTA_BACKEND_URL")
         .unwrap_or_else(|_| "http://localhost:8765".to_string());
@@ -42,8 +42,21 @@ pub fn run() {
                 std::process::exit(0);
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Uta");
+        .build(tauri::generate_context!())
+        .expect("error while building Uta")
+}
+
+/// Desktop entry point
+#[cfg(not(mobile))]
+pub fn run() {
+    build_app().run(|_app_handle, _event| {});
+}
+
+/// Mobile entry point
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+pub fn run() {
+    build_app().run(|_app_handle, _event| {});
 }
 
 /// Resolve the default plugin directory based on platform

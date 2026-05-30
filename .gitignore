@@ -13,5 +13,11 @@ dist/
 src-tauri/target/
 plugins/*/target/
 
+# Android build outputs (keep source files)
+src-tauri/gen/android/**/build/
+*.apk
+*.aab
+*.apk.idsig
+
 # OS files
 Thumbs.db
