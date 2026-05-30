@@ -1,96 +1,123 @@
 
-      ██╗   ██╗████████╗ █████╗ 
-      ██║   ██║╚══██╔══╝██╔══██╗
-      ██║   ██║   ██║   ███████║
-      ██║   ██║   ██║   ██╔══██║
-      ╚██████╔╝   ██║   ██║  ██║
-       ╚═════╝    ╚═╝   ╚═╝  ╚═╝
+    ██╗   ██╗████████╗ █████╗ 
+    ██║   ██║╚══██╔══╝██╔══██╗
+    ██║   ██║   ██║   ███████║
+    ██║   ██║   ██║   ██╔══██║
+    ╚██████╔╝   ██║   ██║  ██║
+     ╚═════╝    ╚═╝   ╚═╝  ╚═╝
 
-    **Uta v3 — AI Coding Agent Platform** 🐉
-
----
-
-**Uta** is a self-hosted AI coding agent platform that works in your terminal. Give it a task — it reads your code, writes files, runs commands, connects to MCP servers, searches the web, and gets things done.
-
-Like Claude Code, but: **zero subscription, no vendor lock-in, runs on your own API keys or local models + MCP extensibility.**
+  **Uta v7 — AI Coding Agent Platform** 🐉
 
 ---
 
-## ✨ What's New in v3
+**Uta** is a self-hosted AI coding agent platform with **6 surfaces**: Terminal, TUI, Web GUI, CLI, Daemon, and Telegram. Give it a task — it reads your code, writes files, runs commands, connects to MCP servers, searches the web, and gets things done.
+
+Like Claude Code × Cursor, but: **zero subscription, no vendor lock-in, runs on your own API keys, with multiple interfaces.**
+
+---
+
+## ✨ Features
 
 | Feature | Description |
 |---------|-------------|
-| **MCP Client** | Connect any MCP server (filesystem, database, browser, custom) |
-| **Git Commit + PR** | Stage, commit, push, and open PRs via `gh` CLI |
-| **Plan Mode** | `/plan "goal"` → structured plan → `/execute` step by step |
+| **🖥️ Terminal UI** | Cursor-style IDE with split panes, file tree, Monaco editor |
+| **🌐 Web GUI** | React + Monaco editor with AI chat sidebar |
+| **💬 Interactive Chat** | Persistent AI conversation in your terminal |
+| **⚙️ CLI Mode** | One-shot tasks: `uta "fix bug in main.py"` |
+| **🤖 Background Daemon** | Persistent agent running in the background |
+| **📞 Telegram Bot** | Chat with Uta from your phone |
+| **📋 Task Queue** | Queue and manage multiple tasks |
+| **MCP Client** | Connect any MCP server (filesystem, database, browser) |
+| **Git Integration** | Stage, commit, push, PRs, diff viewer |
+| **Plan Mode** | `/plan` → structured plan → `/execute` step by step |
 | **LSP Diagnostics** | Real-time code diagnostics (pyright, tsc) |
-| **Hooks System** | Deterministic pre/post tool hooks (format, lint, test on every edit) |
-| **Persistent Memory** | Daily notes + long-term memory across sessions |
-| **Enhanced Diff** | `/diff`, `/diff file.py`, `/diff HEAD~1` with file history |
 | **File History** | Auto-snapshots before every file edit |
-| **Cron Scheduling** | In-process cron via `/schedule_add` |
-| **Config System** | `.utarc` per-project + global `~/.uta/settings.json` |
+| **Cron Scheduling** | In-process cron for recurring tasks |
+| **Persistent Memory** | Cross-session memory with daily notes |
+| **Web Search** | DuckDuckGo + URL fetching built-in |
 | **Smart Compaction** | Auto-compacts context at 60K/120K with summaries |
-| **Security Guardrails** | Write gate, read gate, bash gate, secret redaction |
+| **Security Guardrails** | Permission modes: ask / allow / deny |
 
 ---
 
 ## Quick Start
 
 ```bash
-# Clone the repo
-git clone https://github.com/yahyasaqban-lab/uta.git
-cd uta
-
-# Set your API key
-export DEEPSEEK_API_KEY="sk-..."
-
-# Install as command
-chmod +x uta.py && sudo ln -sf "$PWD/uta.py" /usr/local/bin/uta
-
-# Run it
+# Run anything — no install needed if `uta` is in PATH
 uta "Fix all bugs in main.py"
-```
 
-Or if you already have the symlink:
-```bash
-uta -i                                    # Interactive mode
-uta "/plan 'refactor auth module'"        # Plan mode
-uta "/diff"                               # See changes
-uta "git_commit('fix bug')"               # Commit
-uta "git_push_pr('Fix bug', 'desc')"      # Create PR
-uta "mcp_add('fs', 'npx', '-y', '@modelcontextprotocol/server-filesystem', '.')"  # Add MCP server
-uta "/memory note: fixed auth bug"        # Save memory
-uta "lsp_diagnostics('app.py')"           # Code diagnostics
-uta "/diff_history main.py"               # File history
+# Interactive chat
+uta -i
+
+# Cursor-style TUI
+uta --tui
+
+# Web GUI (http://localhost:3000)
+uta --web
+
+# API server only (http://localhost:8765)
+uta --api
+
+# Background daemon
+uta --daemon
+
+# Telegram bot
+uta --telegram
 ```
 
 ---
 
-## 20 Tools
+## Menu (No Args)
 
-| Tool | Description |
-|------|-------------|
-| `read` | Read file with offset/limit |
-| `write` | Write file (secret scan + auto-snapshot) |
-| `edit` | Find-and-replace with diff |
-| `grep` | Search files (ripgrep/grep) |
-| `glob` | Find files by glob pattern |
-| `git_status` | Working tree status |
-| `git_diff` | Uncommitted diff |
-| `git_log` | Recent commits |
-| `git_commit` | Stage + commit |
-| `git_push_pr` | Push branch + create PR |
-| `web_search` | DuckDuckGo search |
-| `web_fetch` | Fetch URL content |
-| `mcp_list` | List MCP servers |
-| `mcp_add` | Add MCP server |
-| `mcp_remove` | Remove MCP server |
-| `mcp_call` | Call MCP tool |
-| `lsp_diagnostics` | LSP code diagnostics |
-| `schedule_add` | Add cron job |
-| `schedule_list` | List cron jobs |
-| `schedule_remove` | Remove cron job |
+Just run `uta` with no arguments to get an interactive menu:
+
+```
+  _______  _______  _______
+ |   |   ||_     _||   _   |
+ |   |   |  |   |  |       |
+ |_______|  |___|  |___|___|
+
+  v7 — AI Coding Environment
+  Working in: /home/you/project
+
+  ▶ 💬  Chat             Interactive AI chat session
+    🖥️  Terminal UI     Textual-based TUI IDE
+    🌐  Web GUI          Web IDE (Cursor-competitive)
+    📡  API Server       API server on port 8765
+    ⚙️  CLI              Run a direct command
+    🤖  Daemon           Start/Stop background daemon
+    🚀  Task             Run a one-shot AI task
+    📋  Queue            View task queue
+    📞  Telegram         Start Telegram bot
+    ❓  Help             Show all CLI options
+
+  ↑↓ navigate  ↵ select  q quit
+```
+
+---
+
+## Full CLI Usage
+
+```bash
+uta <task>               Run a task
+uta --web                Start Web GUI + API server
+uta --api                Start API server only
+uta --tui                Terminal UI (Cursor-style IDE)
+uta -i                   Interactive mode
+uta --daemon             Start background daemon
+uta --chat               Interactive chat with daemon
+uta --telegram           Start Telegram bot
+uta --model <model>      Override AI model
+uta --provider <prov>    Override AI provider
+uta -C /path             Set working directory
+uta --diff <a> <b>       Side-by-side file diff
+uta --queue              View task queue
+uta --status             Daemon status
+uta --stop               Stop daemon
+uta --gemini-ping        Test Gemini API connection
+uta --gemini-free <txt>  Route through Gemini free tier
+uta --magic-doc-scan     Scan for MAGIC DOC files
+```
 
 ---
 
@@ -98,24 +125,41 @@ uta "/diff_history main.py"               # File history
 
 ```
 uta/
-├── uta.py          ← CLI entry point
-├── core.py         ← Agent loop, permissions, cost tracking
-├── config.py       ← .utarc + settings.json
-├── hooks.py        ← Pre/post tool hooks system
-├── memory.py       ← Persistent session memory
-├── plan.py         ← Plan mode (/plan + /execute)
-├── diff_viewer.py  ← Enhanced diff viewer
+├── uta                  ← CLI entry point
+├── core.py              ← Agent loop, permissions, cost tracking
+├── config.py            ← Config (.utarc + settings.json)
+├── daemon.py            ← Background daemon
+├── chat.py              ← Terminal & Telegram chat adapters
+├── task_queue.py        ← Task queue
+├── tui/                 ← Terminal UI (Textual framework)
+│   ├── app.py           ← Main TUI app
+│   ├── editor_pane.py   ← Code editor pane
+│   ├── chat_pane.py     ← AI chat pane
+│   ├── file_tree.py     ← File explorer sidebar
+│   └── ...
+├── server/              ← API server
+│   ├── api.py           ← FastAPI endpoints
+│   └── launch.py        ← Server launcher
+├── web/                 ← React web GUI (Monaco editor)
+│   ├── src/
+│   └── public/
 ├── tools/
-│   ├── __init__.py ← Tool registry
-│   ├── files.py    ← read/write/edit/grep/glob + history
-│   ├── git.py      ← status/diff/log/commit/push_pr
-│   ├── web.py      ← search + fetch
-│   ├── mcp.py      ← MCP client
-│   ├── lsp.py      ← LSP diagnostics
-│   └── schedule.py ← Cron scheduling
-├── .utarc          ← Per-project config
-├── test_uta.py     ← Smoke test suite
-└── get_key.py      ← Hermes config key helper
+│   ├── files.py         ← read/write/edit/grep/glob + history
+│   ├── git.py           ← status/diff/log/commit/push_pr
+│   ├── web.py           ← search + fetch
+│   ├── mcp.py           ← MCP client
+│   ├── lsp.py           ← LSP diagnostics
+│   ├── code_review.py   ← PR review
+│   └── diff_view.py     ← Side-by-side diff
+├── services/
+│   ├── gemini.py        ← Gemini free tier router
+│   └── ...
+├── memory.py            ← Persistent session memory
+├── plan.py              ← Plan mode (/plan + /execute)
+├── orchestrator.py      ← Multi-agent orchestration
+├── watcher.py           ← File watcher
+├── diff_viewer.py       ← Enhanced diff viewer
+└── test_uta.py          ← Smoke test suite
 ```
 
 ---
@@ -133,59 +177,29 @@ uta -i                                   # Interactive (auto-allow)
 
 ## Models
 
-| Backend | Env Var | Model |
-|---------|---------|-------|
-| **DeepSeek** | `DEEPSEA_API_KEY` | `deepseek-chat` (default) |
-| **OpenRouter** | `OPENROUTER_API_KEY` | Any model via OpenRouter |
-| **OpenAI** | `OPENAI_API_KEY` | `gpt-4o`, `gpt-4o-mini` |
-| **Anthropic** | `ANTHROPIC_API_KEY` | `claude-sonnet-4` |
-| **Local Ollama** | (none, auto-detect) | `llama3` fallback |
+Any provider with an API key works:
+
+| Provider   | Env Var               | Example Model               |
+|------------|-----------------------|-----------------------------|
+| **DeepSeek**  | `DEEPSEEK_API_KEY`  | `deepseek-chat`             |
+| **OpenRouter**| `OPENROUTER_API_KEY`| Any model via OpenRouter    |
+| **OpenAI**    | `OPENAI_API_KEY`    | `gpt-4o`, `gpt-4o-mini`    |
+| **Anthropic** | `ANTHROPIC_API_KEY` | `claude-sonnet-4`           |
+| **Gemini**    | `GEMINI_API_KEY`    | `gemini-2.0-flash` (free!)  |
+| **Groq**      | `GROQ_API_KEY`      | `llama-3.3-70b` (fast!)     |
+| **Local**     | (none)              | Ollama, llama.cpp           |
 
 Override per session: `uta --model gpt-4o --provider openai "task"`
 
 ---
 
-## Config
-
-**Global:** `~/.uta/settings.json`
-**Per-project:** `.utarc` in project root
-
-```json
-{
-  "settings": {
-    "model": "deepseek-v4-flash",
-    "provider": "deepseek",
-    "file_history": true,
-    "compact_threshold": 60000
-  }
-}
-```
-
-Set from CLI: `uta "/config model gpt-4o"`
-
----
-
-## Hooks (Deterministic Tool Events)
-
-Create `.uta/hooks.json` in your project:
-
-```json
-{
-  "pre": { "write": ["black --check {path}"], "edit": [] },
-  "post": { "write": ["black {path}"], "*": ["git status --short"] }
-}
-```
-
-Runs BEFORE/AFTER every matching tool call. Agent CANNOT bypass them.
-
----
-
 ## Why Uta?
 
-- **$0.0005 per task** with DeepSeek (vs $0.03+ with Claude API)
-- **$0 forever** with local Ollama models
+- **$0.0001 per task** with DeepSeek (vs $0.03+ with Claude API)
+- **$0 forever** with Gemini free tier (2M tokens/day!)
 - **No subscription** — no $20/month for Claude Pro or Cursor
 - **No vendor lock-in** — switch models anytime
+- **6 interfaces** — TUI, Web, CLI, Chat, Daemon, Telegram
 - **MCP extensible** — connect any MCP server for new capabilities
 - **Hard security** — gates can't be talked around by the LLM
 - **Modular** — easy to extend or convert to a persistent agent
@@ -198,7 +212,7 @@ Runs BEFORE/AFTER every matching tool call. Agent CANNOT bypass them.
 python3 test_uta.py
 ```
 
-Runs: config load → module imports → agent init → tool registry → git tools → file ops → LSP → diff → memory → hooks → planner → 3 live API calls (glob, git, read).
+Runs: config load → module imports → agent init → tool registry → git tools → file ops → LSP → diff → memory → hooks → planner → live API calls.
 
 ---
 
