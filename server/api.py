@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -34,7 +35,21 @@ sys.path.insert(0, str(UTA_DIR))
 from config import Config
 from core import Agent
 
-app = FastAPI(title="Uta API", version="7.0")
+
+# ── Lifespan ──
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global cfg, agent, cwd
+    cwd = Path(os.environ.get("UTA_CWD", str(cwd)))
+    cfg = Config(cwd)
+    agent = Agent(cwd, cfg=cfg)
+    yield
+
+
+app = FastAPI(title="Uta API", version="7.0", lifespan=lifespan)
+
 
 # CORS — allow web GUI, extension, electron
 app.add_middleware(
@@ -111,12 +126,7 @@ ws_clients: set[WebSocket] = set()
 cwd: Path = Path.cwd()
 
 
-@app.on_event("startup")
-async def startup():
-    global cfg, agent, cwd
-    cwd = Path(os.environ.get("UTA_CWD", str(cwd)))
-    cfg = Config(cwd)
-    agent = Agent(cwd, cfg=cfg)
+# (startup moved to lifespan above)
 
 
 # ── Helper: read Hermes API key as fallback ──
