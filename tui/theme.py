@@ -80,9 +80,9 @@ Screen {{
 
 /* ── Sidebar ── */
 #sidebar {{
-    width: 28;
-    min-width: 20;
-    max-width: 40;
+    width: 40;
+    min-width: 28;
+    max-width: 60;
     height: 1fr;
     background: {SURFACE};
     border-right: solid {BORDER};
@@ -99,6 +99,7 @@ Screen {{
 
 /* ── File Tree ── */
 Tree {{
+    width: 1fr;
     background: {SURFACE};
     color: {TEXT};
 }}
