@@ -1,28 +1,35 @@
 {
-  "name": "uta-web",
+  "name": "dragonpad",
   "private": true,
   "version": "7.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@monaco-editor/react": "^4.6.0",
+    "@codemirror/lang-markdown": "^6.2.0",
+    "@codemirror/language-data": "^6.3.0",
+    "@codemirror/state": "^6.4.0",
+    "@codemirror/view": "^6.22.0",
+    "@codemirror/theme-one-dark": "^6.1.2",
     "@tauri-apps/api": "^2.11.0",
-    "diff": "^5.1.0",
-    "monaco-editor": "^0.45.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
+    "@tauri-apps/plugin-fs": "^2.0.0",
+    "codemirror": "^6.0.1",
+    "highlight.js": "^11.9.0",
+    "markdown-it": "^14.0.0",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-markdown": "^9.0.1",
-    "rehype-highlight": "^7.0.0",
-    "remark-gfm": "^4.0.0"
+    "react-dom": "^18.2.0"
   },
   "devDependencies": {
+    "@types/highlight.js": "^9.12.4",
+    "@types/markdown-it": "^14.0.0",
     "@types/react": "^18.2.43",
     "@types/react-dom": "^18.2.17",
     "@vitejs/plugin-react": "^4.2.1",
+    "typescript": "^5.3.3",
     "vite": "^5.0.8"
   }
 }

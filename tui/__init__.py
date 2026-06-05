@@ -5,6 +5,13 @@ Cursor/VSCode-inspired layout:
   Activity Bar | Sidebar | Content Area
                            | Bottom Panel (Terminal | Problems | Output)
                          Status Bar
+
+Features:
+  - Vim mode (INSERT/NORMAL/VISUAL/COMMAND)
+  - Ctrl+Shift+P Command Palette
+  - Tab-based chat and editor
+  - File tree sidebar
+  - Bottom panel (terminal, diagnostics)
 """
 
 from __future__ import annotations
@@ -28,11 +35,13 @@ from tui.file_tree import FileTreePane
 from tui.status_bar import UtaStatusBar
 from tui.bottom_panel import BottomPanel
 from tui.theme import THEME_CSS
+from tui.vim import VimState, VimMode
+from tui.command_palette import CommandPalette, CommandItem
 from config import Config
 
 
 class UtaTUI(App):
-    """Uta Terminal UI — Cursor-inspired coding environment."""
+    """Uta Terminal UI — Cursor-inspired coding environment with vim mode."""
 
     CSS = THEME_CSS
 
@@ -45,6 +54,8 @@ class UtaTUI(App):
         Binding("ctrl+q", "quit", "Quit", key_display="^Q"),
         Binding("escape", "focus_chat", "Chat", key_display="Esc"),
         Binding("ctrl+e", "focus_editor", "Editor", key_display="^E"),
+        Binding("ctrl+shift+p", "command_palette", "Palette", key_display="^⇧P"),
+        Binding("ctrl+w", "close_tab", "Close Tab", key_display="^W"),
         Binding("f1", "show_help", "Help", key_display="F1"),
         Binding("tab", "focus_next", "Next", key_display="Tab"),
         Binding("shift+tab", "focus_previous", "Prev", key_display="S-Tab"),
@@ -57,6 +68,7 @@ class UtaTUI(App):
         self._current_file: str | None = None
         self._sidebar_visible = True
         self._bottom_visible = True
+        self._vim_mode = VimState(mode_change_callback=self._on_vim_mode_change)
 
     def compose(self) -> ComposeResult:
         # Activity Bar (leftmost strip)
@@ -75,6 +87,8 @@ class UtaTUI(App):
             yield BottomPanel(id="bottom-panel", cwd=str(self.cwd))
         # Status bar at bottom
         yield UtaStatusBar(id="status-bar")
+        # Command palette overlay
+        yield CommandPalette(id="command-palette")
 
     def on_mount(self) -> None:
         self.title = f"Uta v7 — {self.cwd.name}"
@@ -82,6 +96,7 @@ class UtaTUI(App):
         
         sb = self.query_one("#status-bar", UtaStatusBar)
         sb.set_model(self.cfg.get("model", "deepseek-chat"))
+        sb.set_vim_mode("NORMAL")
         self._update_branch()
 
     def _update_branch(self):
@@ -91,6 +106,52 @@ class UtaTUI(App):
                 self.query_one("#sb-branch", Static).update(f"⎇ {branch}")
         except Exception:
             pass
+
+    # ── Vim Mode ──
+
+    def _on_vim_mode_change(self, mode: VimMode) -> None:
+        """Update status bar when vim mode changes."""
+        try:
+            sb = self.query_one("#status-bar", UtaStatusBar)
+            sb.set_vim_mode(VimState.MODE_NAMES.get(mode, "INSERT"))
+        except Exception:
+            pass
+
+    def action_toggle_vim_mode(self) -> None:
+        """Toggle between INSERT and NORMAL mode."""
+        if self._vim_mode.mode == VimMode.INSERT:
+            self._vim_mode.set_mode(VimMode.NORMAL)
+        else:
+            self._vim_mode.set_mode(VimMode.INSERT)
+
+    # ── Command Palette ──
+
+    def action_command_palette(self) -> None:
+        """Open the Ctrl+Shift+P command palette."""
+        cp = self.query_one("#command-palette", CommandPalette)
+        cp.show_palette()
+
+    def on_command_palette_selected(self, event: CommandPalette.Selected) -> None:
+        """Handle a command selected from the palette."""
+        cmd = event.command
+        action_map = {
+            "open_file": self.action_open_file,
+            "save_file": self.action_save_file,
+            "save_as": self.action_save_as,
+            "close_tab": self.action_close_tab,
+            "toggle_sidebar": self.action_toggle_sidebar,
+            "toggle_bottom": self.action_toggle_bottom,
+            "focus_chat": self.action_focus_chat,
+            "focus_editor": self.action_focus_editor,
+            "focus_terminal": self.action_focus_terminal,
+            "show_help": self.action_show_help,
+            "quit": self.action_quit,
+        }
+        handler = action_map.get(cmd.action)
+        if handler:
+            handler()
+        else:
+            self.notify(f"Unknown: {cmd.action}", severity="warning")
 
     # ── Actions ──
 
@@ -117,6 +178,22 @@ class UtaTUI(App):
 
     def action_save_file(self) -> None:
         self.query_one("#editor-pane", EditorPane).save_file()
+
+    def action_save_as(self) -> None:
+        """Save current file with a new name."""
+        editor = self.query_one("#editor-pane", EditorPane)
+        editor.save_as()
+
+    def action_close_tab(self) -> None:
+        """Close the current editor tab."""
+        editor = self.query_one("#editor-pane", EditorPane)
+        editor.close_file()
+
+    def action_open_file(self) -> None:
+        """Open a file (show file tree)."""
+        self._sidebar_visible = True
+        self.query_one("#sidebar").display = True
+        self.query_one("#file-tree", FileTreePane).focus()
 
     def action_focus_chat(self) -> None:
         self._switch_tab("chat-tab")
@@ -155,7 +232,6 @@ class UtaTUI(App):
         elif section == "search":
             self.action_focus_editor()
         elif section == "source":
-            # Show git status in terminal
             self.action_focus_terminal()
             bp = self.query_one("#bottom-panel", BottomPanel)
             bp.terminal.write("⎇ Source Control — use 'git status' in terminal")
@@ -175,19 +251,24 @@ class HelpScreen(Static):
     def compose(self) -> ComposeResult:
         yield Static(
             """
-            ─── Uta v6  Keyboard Shortcuts ───
+            ─── Uta v7  Keyboard Shortcuts ───
 
-            ┌─────────────┬──────────────────────────┐
-            │  Ctrl+P     │  Toggle sidebar           │
-            │  Ctrl+D     │  Toggle bottom panel      │
-            │  Ctrl+`     │  Focus terminal            │
-            │  Ctrl+N     │  New file                 │
-            │  Ctrl+S     │  Save file                │
-            │  Ctrl+E     │  Focus editor             │
-            │  Escape     │  Focus chat               │
-            │  F1         │  This help                │
-            │  Ctrl+Q     │  Quit                     │
-            └─────────────┴──────────────────────────┘
+            ┌─────────────────┬────────────────────────────┐
+            │  Ctrl+P         │  Toggle sidebar             │
+            │  Ctrl+D         │  Toggle bottom panel        │
+            │  Ctrl+`         │  Focus terminal              │
+            │  Ctrl+N         │  New file                   │
+            │  Ctrl+S         │  Save file                  │
+            │  Ctrl+E         │  Focus editor               │
+            │  Escape         │  Focus chat                 │
+            │  Ctrl+Shift+P   │  Command palette            │
+            │  Ctrl+W         │  Close tab                  │
+            │  F1             │  This help                  │
+            │  Ctrl+Q         │  Quit                       │
+            └─────────────────┴────────────────────────────┘
+
+            Vim Mode: ESC for NORMAL, i for INSERT,
+                      : for COMMAND, v for VISUAL
 
             Press any key to close.
             """

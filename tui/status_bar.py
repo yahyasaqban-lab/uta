@@ -18,6 +18,7 @@ class UtaStatusBar(Horizontal):
 
     def compose(self):
         yield Static("🐉 Uta v6", id="sb-brand")
+        yield Static("", id="sb-vim-mode")
         yield Static("", id="sb-branch")
         yield Static("", id="sb-model")
         yield Static("", id="sb-sep-1", classes="sep")
@@ -58,6 +59,18 @@ class UtaStatusBar(Horizontal):
 
     def set_position(self, line: int, col: int):
         self.query_one("#sb-pos", Static).update(f"Ln {line}, Col {col}")
+
+    def set_vim_mode(self, mode: str):
+        """Update the vim mode indicator in the status bar."""
+        colors = {
+            "INSERT": ("🟢", "white"),
+            "NORMAL": ("🔵", "blue"),
+            "VISUAL": ("🟣", "magenta"),
+            "VISUAL LINE": ("🟣", "magenta"),
+            "COMMAND": ("🟡", "yellow"),
+        }
+        icon, _ = colors.get(mode, ("⚪", "white"))
+        self.query_one("#sb-vim-mode", Static).update(f"{icon} {mode}")
 
     def set_encoding(self, enc: str = "UTF-8"):
         self.query_one("#sb-encoding", Static).update(enc)
