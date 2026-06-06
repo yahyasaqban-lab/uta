@@ -38,6 +38,10 @@ MODEL_COSTS = {
     "gpt-4o-mini": {"input": 0.150, "output": 0.600},
     "sonnet-4": {"input": 3.00, "output": 15.00},
     "claude-sonnet-4": {"input": 3.00, "output": 15.00},
+    "groq": {"input": 0.00, "output": 0.00},  # free tier
+    "llama-3.3-70b-versatile": {"input": 0.00, "output": 0.00},
+    "ollama": {"input": 0.00, "output": 0.00},  # local, free
+    "qwen3:32b": {"input": 0.00, "output": 0.00},
     "default": {"input": 0.50, "output": 1.50},
 }
 
@@ -125,18 +129,43 @@ class Agent:
         api_key = self.cfg.get_api_key()
         base_url = self.cfg.get_base_url()
         model = self.cfg.get("model", "deepseek-chat")
+        provider = self.cfg.get("provider", "deepseek")
 
         if api_key:
-            return OpenAI(api_key=api_key, base_url=base_url), model
+            # Auto-detect best Ollama model if using local
+            if provider == "ollama":
+                model = self._detect_best_ollama_model(model)
+            print(f"🧠 {provider}/{model}")
+            return OpenAI(api_key=api_key, base_url=base_url, timeout=120), model
 
+        # Try Ollama as last resort
         try:
-            # Try Ollama
-            c = OpenAI(api_key="ollama", base_url="http://localhost:11434/v1")
-            c.models.list()
-            return c, "llama3"
+            import urllib.request
+            urllib.request.urlopen("http://localhost:11434/api/tags", timeout=2)
+            c = OpenAI(api_key="ollama", base_url="http://localhost:11434/v1", timeout=120)
+            model = self._detect_best_ollama_model("qwen3:32b")
+            print(f"🧠 ollama/{model} (auto-detected)")
+            return c, model
         except Exception:
-            print("❌ No API key. Set DEEPSEEK_API_KEY or OPENROUTER_API_KEY or configure .utarc")
+            print("❌ No API key. Set DEEPSEEK_API_KEY or OPENAI_API_KEY or start Ollama.")
+            print("   Providers: deepseek, openai, groq, anthropic, ollama")
             sys.exit(1)
+
+    def _detect_best_ollama_model(self, fallback: str) -> str:
+        """Detect the best available Ollama model."""
+        import subprocess, json
+        try:
+            result = subprocess.run(["ollama", "list"], capture_output=True, text=True, timeout=5)
+            models = [l.split()[0] for l in result.stdout.strip().split("\n")[1:] if l.strip()]
+            # Preference order
+            preferred = ["qwen3:32b", "qwen2.5:32b", "llama3.3:70b", "llama3.2", "qwen2.5:7b"]
+            for p in preferred:
+                for m in models:
+                    if m.startswith(p):
+                        return m
+            return models[0] if models else fallback
+        except Exception:
+            return fallback
 
     def system_prompt(self) -> str:
         tools_desc = self.tools.list_tools()

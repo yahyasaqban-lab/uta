@@ -77,6 +77,8 @@ class Config:
             "openrouter": ("OPENROUTER_API_KEY", "openrouter_key"),
             "openai": ("OPENAI_API_KEY", "openai_key"),
             "anthropic": ("ANTHROPIC_API_KEY", "anthropic_key"),
+            "groq": ("GROQ_API_KEY", "groq_key"),
+            "ollama": (None, None),  # no key needed
         }
         keys = key_map.get(provider, (None, None))
         env_key = keys[0]
@@ -87,8 +89,10 @@ class Config:
                 return k
         if config_key:
             return str(self.settings.get(config_key, "")) or None
+        if provider == "ollama":
+            return "ollama"  # dummy key
         # Fallback: check any env
-        for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"]:
+        for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"]:
             k = os.environ.get(env_var)
             if k:
                 return k
@@ -101,5 +105,7 @@ class Config:
             "openrouter": "https://openrouter.ai/api/v1",
             "openai": "https://api.openai.com/v1",
             "anthropic": "https://api.anthropic.com/v1",
+            "groq": "https://api.groq.com/openai/v1",
+            "ollama": "http://localhost:11434/v1",
         }
         return self.settings.get("base_url") or urls.get(provider, urls["deepseek"])
