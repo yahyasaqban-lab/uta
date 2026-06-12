@@ -1,40 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="600" viewBox="0 0 760 600">
-  <defs>
-    <style>@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;display=swap');text{font-family:'JetBrains Mono',monospace;}</style>
-  </defs>
-  <rect x="0" y="0" width="760" height="600" rx="12" fill="#0d0d1a" stroke="#2a2a4a" stroke-width="1"/>
-  <rect x="0" y="0" width="760" height="40" rx="12" fill="#1a1a35"/>
-  <rect x="0" y="30" width="760" height="10" fill="#1a1a35"/>
-  <circle cx="20" cy="20" r="6" fill="#ff5f57"/>
-  <circle cx="40" cy="20" r="6" fill="#ffbd2e"/>
-  <circle cx="60" cy="20" r="6" fill="#28c840"/>
-  <text x="380" y="24" text-anchor="middle" fill="#6c6c8a" font-size="13">y7@uta — Chat</text>
-  <!-- UTA Logo header -->
-  <text x="20" y="80" fill="#89b4fa" font-size="14" font-weight="bold" xml:space="preserve">
-    <tspan x="20" dy="0">  ██╗   ██╗████████╗ █████╗</tspan>
-    <tspan x="20" dy="16">  ██║   ██║╚══██╔══╝██╔══██╗</tspan>
-    <tspan x="20" dy="16">  ██║   ██║   ██║   ███████║</tspan>
-    <tspan x="20" dy="16">  ██║   ██║   ██║   ██╔══██║</tspan>
-    <tspan x="20" dy="16">  ╚██████╔╝   ██║   ██║  ██║</tspan>
-    <tspan x="20" dy="16">   ╚═════╝    ╚═╝   ╚═╝  ╚═╝</tspan>
-  </text>
-  <!-- Model info -->
-  <text x="20" y="205" fill="#6c7086" font-size="12">deepseek-chat  —  deepseek</text>
-  <line x1="15" y1="215" x2="745" y2="215" stroke="#2a2a4a" stroke-width="1"/>
-  <!-- Chat messages -->
-  <text x="20" y="245" fill="#a6e3a1" font-size="13">  You: Fix the bug in auth.py</text>
-  <text x="20" y="270" fill="#89b4fa" font-size="13">  Uta: I found the bug — line 42 uses `==` instead of `!=`.</text>
-  <text x="20" y="295" fill="#cdd6f4" font-size="13">       The function `validate_token()` returns False on</text>
-  <text x="20" y="315" fill="#cdd6f4" font-size="13">       invalid tokens, but the check was inverted. Fixed ✅</text>
-  <line x1="15" y1="340" x2="745" y2="340" stroke="#1a1a35" stroke-width="1"/>
-  <text x="20" y="370" fill="#a6e3a1" font-size="13">  You: Run the tests</text>
-  <text x="20" y="395" fill="#89b4fa" font-size="13">  Uta: Running pytest...</text>
-  <text x="20" y="420" fill="#a6e3a1" font-size="13">       15 passed, 0 failed ✅</text>
-  <line x1="15" y1="445" x2="745" y2="445" stroke="#1a1a35" stroke-width="1"/>
-  <!-- Input prompt -->
-  <rect x="15" y="470" width="730" height="36" rx="6" fill="#1a1a35" stroke="#313244" stroke-width="1"/>
-  <text x="28" y="493" fill="#89b4fa" font-size="13">🎯</text>
-  <text x="46" y="493" fill="#6c7086" font-size="13">Type a task or /help...</text>
-  <!-- Footer -->
-  <text x="20" y="560" fill="#6c7086" font-size="11">  Commands: /help  /clear  /model  /cost  •  Ctrl+C or 'exit' to quit</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
+  <rect width="600" height="400" fill="#1a1b26" rx="8"/>
+  <rect width="600" height="40" fill="#24253a" rx="8"/>
+  <rect y="38" width="600" height="2" fill="#2f3048"/>
+  <text x="20" y="28" font-family="monospace" font-size="12" fill="#565f89">🐉  Uta AI Assistant  —  Working in: /home/user/project</text>
+  <rect x="15" y="55" width="570" height="60" fill="#1f2133" rx="4"/>
+  <text x="25" y="75" font-family="monospace" font-size="11" fill="#7aa2f7">$ uta "explain the architecture"</text>
+  <text x="25" y="95" font-family="monospace" font-size="11" fill="#a9b1d6">  Reading project structure...</text>
+  <text x="25" y="110" font-family="monospace" font-size="11" fill="#9ece6a">  ✓ Found 42 Python files</text>
+  <rect x="15" y="130" width="570" height="100" fill="#1f2133" rx="4"/>
+  <text x="25" y="150" font-family="monospace" font-size="11" fill="#c0caf5">The project follows a modular architecture with:</text>
+  <text x="25" y="168" font-family="monospace" font-size="11" fill="#c0caf5">• core.py — Agent loop with tool execution</text>
+  <text x="25" y="184" font-family="monospace" font-size="11" fill="#c0caf5">• config.py — Two-layer config system</text>
+  <text x="25" y="200" font-family="monospace" font-size="11" fill="#c0caf5">• tools/ — File, git, web, MCP tools</text>
+  <text x="25" y="216" font-family="monospace" font-size="11" fill="#c0caf5">• tui/ — Textual-based terminal UI</text>
+  <text x="30" y="300" font-family="monospace" font-size="11" fill="#565f89">💡  Type your message or /help for commands</text>
 </svg>
