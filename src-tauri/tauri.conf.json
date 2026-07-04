@@ -6,7 +6,8 @@
   "build": {
     "frontendDist": "../web/dist",
     "devUrl": "http://localhost:3000",
-    "beforeDevCommand": "npm run dev --prefix web"
+    "beforeDevCommand": "npm run dev --prefix web",
+    "beforeBuildCommand": "npm run build --prefix web"
   },
   "app": {
     "windows": [
