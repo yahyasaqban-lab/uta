@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Uta — Universal Task Agent v7</title>
+<meta name="description" content="Uta: Universal Task Agent — Open-source AI coding environment. CLI, TUI, Web GUI, Desktop app, Telegram bot, and more.">
+<meta property="og:title" content="Uta — Universal Task Agent v7">
+<meta property="og:description" content="AI coding environment with CLI, TUI, Web IDE, desktop app, Telegram bot, plugin system, and multi-agent orchestration.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://uta.hayula.xyz">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#09090b;--surface:#111115;--surface2:#18181b;--border:#27272a;--text:#e4e4ed;--text2:#71717a;--accent:#a78bfa;--accent2:#c4b5fd;--green:#44ff88;--amber:#fbbf24;--blue:#60a5fa}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);line-height:1.6;overflow-x:hidden}
+.nav{display:flex;align-items:center;gap:24px;padding:12px 24px;background:rgba(9,9,11,.8);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100}
+.nav .logo{font-weight:700;font-size:1.1em;display:flex;align-items:center;gap:6px;color:var(--accent)}
+.nav .links{display:flex;gap:16px}
+.nav .links a{color:var(--text2);text-decoration:none;font-size:0.88em;transition:color .15s}
+.nav .links a:hover{color:var(--text)}
+.nav .right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.nav .status{color:var(--green);font-size:0.8em;display:flex;align-items:center;gap:4px}
+.container{max-width:960px;margin:0 auto;padding:40px 20px}
+h1{font-size:clamp(2.2em,5vw,3.8em);font-weight:800;letter-spacing:-0.03em;margin-bottom:16px;line-height:1.1}
+h1 .grad{background:linear-gradient(135deg,var(--accent),var(--blue));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.subtitle{color:var(--text2);font-size:1.15em;margin-bottom:40px;max-width:650px}
+.tagline{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;margin:32px 0;text-align:center;font-size:1.1em}
+.tagline code{background:var(--surface2);padding:2px 8px;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:0.85em;color:var(--accent2)}
+.btn-group{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:40px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 28px;border-radius:8px;font-weight:600;font-size:0.95em;text-decoration:none;transition:all .2s;cursor:pointer}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+.btn-primary:hover{opacity:.9;transform:translateY(-1px)}
+.btn-outline{background:transparent;border:1px solid var(--border);color:var(--text)}
+.btn-outline:hover{border-color:var(--accent);color:var(--accent2)}
+.features{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin:48px 0}
+.feature{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;transition:border-color .2s}
+.feature:hover{border-color:var(--accent)}
+.feature .icon{font-size:1.6em;margin-bottom:8px}
+.feature h3{font-size:1.05em;margin-bottom:6px}
+.feature p{color:var(--text2);font-size:0.88em}
+.stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin:40px 0}
+.stat{text-align:center;padding:20px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.stat .num{font-size:2.2em;font-weight:800;background:linear-gradient(135deg,var(--accent),var(--blue));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.stat .label{color:var(--text2);font-size:0.75em;margin-top:4px}
+.section{margin:48px 0}
+.section h2{font-size:1.4em;font-weight:700;margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.section p{color:var(--text2);font-size:0.95em;margin-bottom:12px}
+.code-block{background:#0a0a12;border:1px solid var(--border);border-radius:8px;padding:16px;font-family:'JetBrains Mono',monospace;font-size:0.82em;overflow-x:auto;margin:16px 0;color:#c9d1d9;line-height:1.5}
+.code-block .cm{color:#8b949e}
+.code-block .fn{color:#58a6ff}
+.code-block .kw{color:#ff7b72}
+.code-block .str{color:#a5d6ff}
+.code-block .op{color:#79c0ff}
+.cmd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin:24px 0}
+.cmd{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-family:'JetBrains Mono',monospace;font-size:0.8em}
+.cmd .desc{font-family:'Inter',sans-serif;font-size:0.9em;color:var(--text2);margin-top:2px}
+.modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin:24px 0}
+.mode{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;text-align:center}
+.mode .icon{font-size:2em}
+.mode h3{font-size:0.95em;margin:8px 0 4px}
+.mode p{color:var(--text2);font-size:0.82em}
+.arch{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;margin:24px 0;font-family:'JetBrains Mono',monospace;font-size:0.82em;line-height:1.6;color:var(--text2)}
+.arch strong{color:var(--text)}
+.arch-highlight{color:var(--accent2)}
+.cta{text-align:center;padding:60px 0;border-top:1px solid var(--border);margin-top:60px}
+.cta h2{font-size:1.8em;margin-bottom:12px}
+.cta p{color:var(--text2);margin-bottom:24px}
+footer{text-align:center;color:var(--text2);font-size:0.85em;padding:24px;border-top:1px solid var(--border)}
+footer a{color:var(--text2)}
+@media(max-width:600px){.features{grid-template-columns:1fr}.cmd-grid{grid-template-columns:1fr}.modes{grid-template-columns:1fr 1fr}.nav .links{display:none}}
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <div class="logo">✦ Uta</div>
+  <div class="links">
+    <a href="#overview">Overview</a>
+    <a href="#features">Features</a>
+    <a href="#modes">Modes</a>
+    <a href="#install">Install</a>
+    <a href="https://git.hayula.xyz/y7/hayula-uta">Source</a>
+    <a href="https://git.hayula.xyz/y7/hayula-uta/src/branch/main">Git</a>
+  </div>
+  <div class="right">
+    <div class="status">● v7</div>
+  </div>
+</div>
+
+<div class="container">
+
+<!-- Hero -->
+<h1><span class="grad">Uta</span> v7 — Universal Task Agent</h1>
+<p class="subtitle">Open-source AI coding environment. Run <strong>any task</strong> in <strong>any mode</strong> — CLI, TUI, Web GUI, desktop app, Telegram bot, or background daemon.</p>
+
+<div class="tagline">
+  ✦ "Run anything — no install needed if <code>uta</code> is in PATH" ✦
+</div>
+
+<div class="btn-group">
+  <a href="https://git.hayula.xyz/y7/hayula-uta" class="btn btn-primary">📦 View Source</a>
+  <a href="https://git.hayula.xyz/y7/hayula-uta/src/branch/main/README.md" class="btn btn-outline">📖 README</a>
+  <a href="https://git.hayula.xyz/y7/hayula-uta/releases" class="btn btn-outline">⬇ Releases</a>
+  <a href="https://git.hayula.xyz/y7/hayula-uta/releases/download/v7.2.0/Uta_7.2.0_universal.dmg" class="btn btn-primary">🍎 Download macOS DMG</a>
+</div>
+
+<!-- Quick commands -->
+<div class="section">
+  <div class="code-block">
+    <span class="cm"># One-shot task</span><br>
+    uta "Fix all bugs in main.py"<br><br>
+    <span class="cm"># Interactive chat</span><br>
+    uta -i<br><br>
+    <span class="cm"># Cursor-style TUI</span><br>
+    uta --tui<br><br>
+    <span class="cm"># Web IDE</span><br>
+    uta --web<br><br>
+    <span class="cm"># API server</span><br>
+    uta --api<br><br>
+    <span class="cm"># Desktop app (Tauri)</span><br>
+    uta --desktop
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="stat-row">
+  <div class="stat"><div class="num">8</div><div class="label">Modes</div></div>
+  <div class="stat"><div class="num">✦</div><div class="label">Plugin System</div></div>
+  <div class="stat"><div class="num">🤖</div><div class="label">Multi-Agent</div></div>
+  <div class="stat"><div class="num">🖥️</div><div class="label">Cross-Platform</div></div>
+  <div class="stat"><div class="num">⬥</div><div class="label">Tauri Desktop</div></div>
+</div>
+
+<!-- Overview -->
+<div class="section" id="overview">
+  <h2>✦ Overview</h2>
+  <p><strong>Uta</strong> (Universal Task Agent) is an open-source AI coding environment built for developers who want total control. It supports every interface you need — from terminal commands to full desktop apps — with a powerful plugin system and multi-agent orchestration.</p>
+  <p>Part of the <a href="https://hayula.xyz" style="color:var(--accent2)">Hayula Ecosystem</a>.</p>
+</div>
+
+<!-- Features -->
+<div class="section" id="features">
+  <h2>🔥 Features</h2>
+  <div class="features">
+    <div class="feature">
+      <div class="icon">🎭</div>
+      <h3>Multiple Modes</h3>
+      <p>CLI, TUI (Cursor-style), Web IDE, Desktop app, API, Daemon, Telegram bot, Interactive chat.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">🔌</div>
+      <h3>Plugin System</h3>
+      <p>Native plugins via C ABI + manifest-based plugins with JSON hooks. Auto-discovery in ~/.local/share/uta/plugins/.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">📝</div>
+      <h3>Commands-as-Markdown</h3>
+      <p>Write tools as plain .md files with YAML frontmatter. Auto-loaded and scoped.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">🧠</div>
+      <h3>Multi-Agent</h3>
+      <p>Orchestrator for parallel task execution, session memory, plan/execute mode.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">🔧</div>
+      <h3>Rich Toolset</h3>
+      <p>File ops (read/write/edit/grep), Git (commit/push/PR), Web search, MCP client, LSP diagnostics, code review, diff viewer.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">🌐</div>
+      <h3>Everywhere</h3>
+      <p>Linux (deb/rpm/AppImage), Windows (msi), macOS (dmg), Android (APK), iOS (IPA). Chrome extension included.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">💬</div>
+      <h3>Chat + Telegram</h3>
+      <p>Terminal chat + Telegram bot with full tool access. Daemon keeps context alive.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">🎨</div>
+      <h3>Monaco Editor</h3>
+      <p>Web GUI built on the same editor as VS Code. Dark theme, file explorer, terminal.</p>
+    </div>
+    <div class="feature">
+      <div class="icon">🆓</div>
+      <h3>Open Source</h3>
+      <p>Fully open source on Hayula Git. Gemini free tier support built in.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Modes -->
+<div class="section" id="modes">
+  <h2>🎯 All Modes</h2>
+  <div class="modes">
+    <div class="mode">
+      <div class="icon">💻</div>
+      <h3>CLI</h3>
+      <p>uta "task"</p>
+    </div>
+    <div class="mode">
+      <div class="icon">💬</div>
+      <h3>Chat</h3>
+      <p>uta -i</p>
+    </div>
+    <div class="mode">
+      <div class="icon">🖥️</div>
+      <h3>TUI</h3>
+      <p>uta --tui</p>
+    </div>
+    <div class="mode">
+      <div class="icon">🌐</div>
+      <h3>Web IDE</h3>
+      <p>uta --web</p>
+    </div>
+    <div class="mode">
+      <div class="icon">📡</div>
+      <h3>API</h3>
+      <p>uta --api</p>
+    </div>
+    <div class="mode">
+      <div class="icon">🤖</div>
+      <h3>Daemon</h3>
+      <p>uta --daemon</p>
+    </div>
+    <div class="mode">
+      <div class="icon">📞</div>
+      <h3>Telegram</h3>
+      <p>uta --telegram</p>
+    </div>
+    <div class="mode">
+      <div class="icon">🪟</div>
+      <h3>Desktop</h3>
+      <p>uta --desktop</p>
+    </div>
+  </div>
+</div>
+
+<!-- Architecture -->
+<div class="section">
+  <h2>📁 Project Structure</h2>
+  <div class="arch">
+    uta/<br>
+    ├── <strong>uta</strong>                  <span class="arch-highlight">← CLI entry point</span><br>
+    ├── <strong>setup.py</strong>           <span class="arch-highlight">← Cross-platform build & install</span><br>
+    ├── <strong>src-tauri/</strong>         <span class="arch-highlight">← Tauri desktop app (Rust + React)</span><br>
+    │   ├── tauri.conf.json<br>
+    │   ├── src/main.rs<br>
+    │   ├── src/plugin_host.rs<br>
+    │   ├── src/hooks.rs<br>
+    │   └── src/command_loader.rs<br>
+    ├── <strong>plugins/</strong>            <span class="arch-highlight">← Native plugin system</span><br>
+    │   ├── uta-plugin-host/<br>
+    │   ├── uta-plugin-sdk/<br>
+    │   ├── bridge.py<br>
+    │   └── examples/<br>
+    ├── <strong>core.py</strong>            <span class="arch-highlight">← Agent loop, permissions, cost</span><br>
+    ├── <strong>daemon.py</strong>          <span class="arch-highlight">← Background daemon</span><br>
+    ├── <strong>chat.py</strong>            <span class="arch-highlight">← Chat adapters</span><br>
+    ├── <strong>tui/</strong>              <span class="arch-highlight">← Textual TUI</span><br>
+    ├── <strong>server/</strong>            <span class="arch-highlight">← FastAPI backend</span><br>
+    ├── <strong>web/</strong>              <span class="arch-highlight">← React web GUI</span><br>
+    ├── <strong>extension/</strong>         <span class="arch-highlight">← Chrome extension</span><br>
+    ├── <strong>tools/</strong>             <span class="arch-highlight">← File, Git, Web, MCP, LSP tools</span><br>
+    ├── <strong>services/</strong>          <span class="arch-highlight">← Gemini, AI providers</span><br>
+    └── <strong>orchestrator.py</strong>    <span class="arch-highlight">← Multi-agent orchestration</span><br>
+  </div>
+</div>
+
+<!-- Install -->
+<div class="section" id="install">
+  <h2>⚙️ Install</h2>
+  <div class="code-block">
+    <span class="cm"># macOS — Download DMG</span><br>
+    <a href="https://git.hayula.xyz/y7/hayula-uta/releases/download/v7.2.0/Uta_7.2.0_universal.dmg" style="color:var(--accent2)">Uta_7.2.0_universal.dmg</a> (8.6 MB)<br><br>
+    <span class="cm"># One-command build + install</span><br>
+    python3 setup.py install<br><br>
+    <span class="cm"># Build specific package</span><br>
+    python3 setup.py deb    <span class="cm"># Debian/Ubuntu</span><br>
+    python3 setup.py rpm    <span class="cm"># Fedora/RHEL</span><br>
+    python3 setup.py dmg    <span class="cm"># macOS</span><br>
+    python3 setup.py msi    <span class="cm"># Windows</span><br><br>
+    <span class="cm"># Development (hot reload)</span><br>
+    python3 setup.py dev
+  </div>
+</div>
+
+<!-- CTA -->
+<div class="cta">
+  <h2>Ready to run?</h2>
+  <p>Clone the repo and get started in seconds.</p>
+  <a href="https://git.hayula.xyz/y7/hayula-uta" class="btn btn-primary">📦 Clone on Hayula Git →</a>
+</div>
+
+</div>
+
+<footer>
+  Uta — Part of <a href="https://hayula.xyz">Hayula Labs</a> • Open Source • MIT License<br>
+  <span style="font-size:0.85em;opacity:.7">v7.2.0 — Universal Task Agent</span>
+</footer>
+
+</body>
+</html>
