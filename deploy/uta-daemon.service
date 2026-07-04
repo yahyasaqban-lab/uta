@@ -1,39 +1,28 @@
 [Unit]
 Description=Uta AI Coding Agent — Daemon Mode
-Documentation=https://github.com/yahyasaqban-lab/uta
-After=network-online.target
-Wants=network-online.target
+Documentation=https://github.com/HayulaLab/uta
+After=network.target ollama.service
+Wants=ollama.service
 
 [Service]
 Type=simple
 User=y7
-Group=y7
 WorkingDirectory=/home/y7/.openclaw/workspace/uta
-
-# Environment variables (API keys)
-EnvironmentFile=/home/y7/.uta/env
-
-# The main command — start daemon (add --telegram for bot)
-ExecStart=/home/y7/.local/bin/uta --daemon
-
-# Auto-restart
-Restart=always
-RestartSec=10
-
-# Resource limits
-LimitNOFILE=65536
-LimitNPROC=4096
+ExecStart=/home/y7/.openclaw/workspace/uta/uta.py --daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+Environment=UTA_MODE=allow
+Environment=MAX_TOOL_TURNS=100
 
 # Security hardening
 NoNewPrivileges=true
-ProtectHome=false
 ProtectSystem=full
+ProtectHome=read-only
 PrivateTmp=true
-CapabilityBoundingSet=
-
-# Logging
-StandardOutput=journal
-StandardError=journal
+PrivateDevices=true
 
 [Install]
 WantedBy=multi-user.target

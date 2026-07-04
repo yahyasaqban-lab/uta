@@ -1,14 +1,16 @@
-"""Uta — .utarc + settings.json config system"""
+"""Uta — .utarc + settings.json config system
+Supports any OpenAI-compatible API with local-first auto-detection.
+"""
 
-import json, os
+import json, os, subprocess
 from pathlib import Path
 
 UTA_DIR = Path.home() / ".uta"
 UTA_DIR.mkdir(exist_ok=True)
 
 DEFAULT_SETTINGS = {
-    "model": "deepseek-chat",
-    "provider": "deepseek",
+    "model": "auto",           # 'auto' = detect best local model
+    "provider": "auto",        # 'auto' = detect: hayula > ollama > deepseek
     "max_turns": 50,
     "temperature": 0.3,
     "compact_threshold": 60000,
@@ -21,13 +23,26 @@ DEFAULT_SETTINGS = {
     "plans_dir": ".uta/plans",
 }
 
+# Known provider URLs and key env vars
+KNOWN_PROVIDERS = {
+    "hayula":     {"base_url": "http://localhost:3456/v1",             "key": None},
+    "hayula_saif":{"base_url": "http://localhost:8443/v1/completions", "key": None},
+    "ollama":     {"base_url": "http://localhost:11434/v1",            "key": None},
+    "deepseek":   {"base_url": "https://api.deepseek.com/v1",          "key_env": "DEEPSEEK_API_KEY"},
+    "openrouter": {"base_url": "https://openrouter.ai/api/v1",        "key_env": "OPENROUTER_API_KEY"},
+    "openai":     {"base_url": "https://api.openai.com/v1",           "key_env": "OPENAI_API_KEY"},
+    "groq":       {"base_url": "https://api.groq.com/openai/v1",      "key_env": "GROQ_API_KEY"},
+}
+
 
 class Config:
-    """Layer 1: settings.json (global), Layer 2: .utarc (per-project)."""
+    """Layer 1: settings.json (global), Layer 2: .utarc (per-project + custom providers)."""
 
     def __init__(self, cwd: Path):
         self.cwd = cwd
         self.settings = dict(DEFAULT_SETTINGS)
+        self._project_config = {}
+        self._custom_providers = {}
         self._load_global()
         self._load_project()
 
@@ -41,7 +56,6 @@ class Config:
                 pass
 
     def _load_project(self):
-        # Look for .utarc in cwd and parents
         p = self.cwd / ".utarc"
         if p.exists():
             try:
@@ -49,6 +63,8 @@ class Config:
                     outer = json.load(f)
                     self.settings.update(outer.get("settings", {}))
                     self._project_config = outer
+                    # Load custom providers from .utarc
+                    self._custom_providers = outer.get("providers", {})
             except Exception:
                 self._project_config = {}
         else:
@@ -69,43 +85,145 @@ class Config:
     def get_project_config(self):
         return self._project_config
 
+    def get_custom_providers(self) -> dict:
+        """Return custom providers defined in .utarc (e.g. hayula, hayula_saif)."""
+        return self._custom_providers
+
+    def _detect_available_providers(self) -> list:
+        """Auto-detect which providers are reachable. Returns ordered list of (name, info)."""
+        available = []
+
+        # 1. Check Hayula Gateway (:3456) — local AI
+        try:
+            import urllib.request
+            req = urllib.request.Request("http://localhost:3456/v1/models", method="GET")
+            urllib.request.urlopen(req, timeout=2)
+            available.append(("hayula", KNOWN_PROVIDERS["hayula"]))
+        except Exception:
+            pass
+
+        # 2. Check SAIF (:8443) — security specialists
+        try:
+            import urllib.request
+            req = urllib.request.Request("http://localhost:8443/v1/completions", 
+                                          data=b'{"prompt":"hi","max_tokens":1}',
+                                          headers={"Content-Type": "application/json"},
+                                          method="POST")
+            urllib.request.urlopen(req, timeout=2)
+            available.append(("hayula_saif", KNOWN_PROVIDERS["hayula_saif"]))
+        except Exception:
+            pass
+
+        # 3. Check Ollama (:11434)
+        try:
+            import urllib.request
+            urllib.request.urlopen("http://localhost:11434/api/tags", timeout=2)
+            available.append(("ollama", KNOWN_PROVIDERS["ollama"]))
+        except Exception:
+            pass
+
+        # 4. Check env vars for cloud providers
+        for name, info in KNOWN_PROVIDERS.items():
+            if name in ("hayula", "hayula_saif", "ollama"):
+                continue  # already checked
+            key_env = info.get("key_env")
+            if key_env and os.environ.get(key_env):
+                available.append((name, info))
+
+        return available
+
     def get_api_key(self) -> str | None:
-        """Return API key from env or config."""
-        provider = self.settings.get("provider", "deepseek")
-        key_map: dict = {
-            "deepseek": ("DEEPSEEK_API_KEY", "deepseek_key"),
-            "openrouter": ("OPENROUTER_API_KEY", "openrouter_key"),
-            "openai": ("OPENAI_API_KEY", "openai_key"),
-            "anthropic": ("ANTHROPIC_API_KEY", "anthropic_key"),
-            "groq": ("GROQ_API_KEY", "groq_key"),
-            "ollama": (None, None),  # no key needed
-        }
-        keys = key_map.get(provider, (None, None))
-        env_key = keys[0]
-        config_key = keys[1]
-        if env_key:
-            k = os.environ.get(env_key)
-            if k:
-                return k
-        if config_key:
-            return str(self.settings.get(config_key, "")) or None
-        if provider == "ollama":
-            return "ollama"  # dummy key
-        # Fallback: check any env
-        for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"]:
+        """Return API key for the current or best-available provider."""
+        provider = self.settings.get("provider", "auto")
+
+        # If 'auto', detect best available
+        if provider == "auto":
+            available = self._detect_available_providers()
+            if available:
+                # Set the first available as current provider
+                self.settings["provider"] = available[0][0]
+                provider = available[0][0]
+            else:
+                # Try env vars as last resort
+                for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"]:
+                    k = os.environ.get(env_var)
+                    if k:
+                        return k
+                return None
+
+        # Check known providers
+        known = KNOWN_PROVIDERS.get(provider)
+        if known:
+            key_env = known.get("key_env")
+            if key_env:
+                k = os.environ.get(key_env)
+                if k:
+                    return k
+            # Providers with no key needed (hayula, ollama)
+            return "no-key"
+
+        # Check custom providers from .utarc
+        custom = self._custom_providers.get(provider, {})
+        if custom:
+            api_key = custom.get("api_key")
+            if api_key and api_key != "none":
+                return api_key
+            return "no-key"
+
+        # Fallback: try env vars
+        for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"]:
             k = os.environ.get(env_var)
             if k:
                 return k
         return None
 
     def get_base_url(self) -> str:
-        provider = self.get("provider", "deepseek")
-        urls = {
-            "deepseek": "https://api.deepseek.com/v1",
-            "openrouter": "https://openrouter.ai/api/v1",
-            "openai": "https://api.openai.com/v1",
-            "anthropic": "https://api.anthropic.com/v1",
-            "groq": "https://api.groq.com/openai/v1",
-            "ollama": "http://localhost:11434/v1",
-        }
-        return self.settings.get("base_url") or urls.get(provider, urls["deepseek"])
+        """Return base URL for the current provider."""
+        provider = self.settings.get("provider", "auto")
+
+        # If auto-detect was triggered, provider is set now
+        known = KNOWN_PROVIDERS.get(provider)
+        if known:
+            return known["base_url"]
+
+        # Check project config for custom base_url
+        base_url = self.settings.get("base_url")
+        if base_url:
+            return base_url
+
+        # Check custom providers
+        custom = self._custom_providers.get(provider, {})
+        if custom:
+            return custom.get("base_url", "http://localhost:3456/v1")
+
+        return "http://localhost:11434/v1"
+
+    def get_model(self) -> str:
+        """Return model name, auto-detecting best local if 'auto'."""
+        model = self.settings.get("model", "auto")
+        if model != "auto":
+            return model
+
+        provider = self.settings.get("provider", "auto")
+        
+        # Check custom provider for model list
+        custom = self._custom_providers.get(provider, {})
+        models = custom.get("models", [])
+        if models:
+            return models[0]
+
+        # Auto-detect Ollama model
+        try:
+            result = subprocess.run(["ollama", "list"], capture_output=True, text=True, timeout=5)
+            models_list = [l.split()[0] for l in result.stdout.strip().split("\n")[1:] if l.strip()]
+            preferred = ["qwen3:32b", "qwen2.5:32b", "llama3.3:70b", "llama3.2", "qwen2.5:7b"]
+            for p in preferred:
+                for m in models_list:
+                    if m.startswith(p):
+                        return m
+            if models_list:
+                return models_list[0]
+        except Exception:
+            pass
+
+        return "BinSaqban/Averroes-Q-Instruct"  # default Hayula model

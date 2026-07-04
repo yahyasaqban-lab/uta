@@ -1,10 +1,40 @@
-# Uta project config
+# Uta project config — Hayula Edition
+# Providers: deepseek, hayula (Gateway), gemini
 {
   "settings": {
-    "model": "deepseek-v4-flash",
-    "provider": "deepseek",
+    "model": "hayula",
+    "provider": "hayula",
     "file_history": true,
     "compact_threshold": 60000,
     "temperature": 0.3
-  }
+  },
+  "providers": {
+    "hayula": {
+      "name": "Hayula Gateway",
+      "base_url": "http://localhost:3456/v1",
+      "models": ["BinSaqban/Averroes-Q-Instruct"],
+      "api_key": "none",
+      "type": "openai"
+    },
+    "hayula_saif": {
+      "name": "SAIF Security Specialists",
+      "base_url": "http://localhost:8443/v1/completions",
+      "models": ["webapp"],
+      "api_key": "none",
+      "type": "saif"
+    }
+  },
+  "mcp_servers": [
+    {
+      "name": "hayula-skills",
+      "command": "python3",
+      "args": ["plugins/hayula-skills/mcp-server.py"],
+      "env": {
+        "HAYULA_GATEWAY": "http://localhost:3456/v1",
+        "HAYULA_MODEL": "BinSaqban/Averroes-Q-Instruct",
+        "SAIF_API": "http://localhost:8443/v1/completions"
+      }
+    }
+  ],
+  "plugins": ["plugins/hayula-skills/plugin.json"]
 }

@@ -114,7 +114,7 @@ class Agent:
         self.perm = Permission()
         if mode:
             self.perm.mode = mode
-        self.cost = CostTracker(self.cfg.get("model", "deepseek-chat"))
+        self.cost = CostTracker(self.cfg.get_model())
         self.tools = ToolRegistry(cwd, self.perm, self.cfg)
         self.hooks = HookRunner(cwd)
         self.memory = Memory(self.cfg)
@@ -122,34 +122,83 @@ class Agent:
         self.msg = []
         self.max_turns = int(os.environ.get("MAX_TOOL_TURNS", str(self.cfg.get("max_turns", 50))))
         self.turn_count = 0
-        self.client, self.model = self._init_model()
+        self.client, self.model, self.provider = self._init_model()
         self._compact_count = 0
 
     def _init_model(self):
+        """Initialize model client with auto-detect + fallback chain.
+        Priority: Hayula Gateway > Ollama > SAIF > env var providers."""
         api_key = self.cfg.get_api_key()
         base_url = self.cfg.get_base_url()
-        model = self.cfg.get("model", "deepseek-chat")
-        provider = self.cfg.get("provider", "deepseek")
+        model = self.cfg.get_model()
+        provider = self.cfg.get("provider", "auto")
 
+        # 1. If we have an API key + base_url, use it
         if api_key:
-            # Auto-detect best Ollama model if using local
-            if provider == "ollama":
-                model = self._detect_best_ollama_model(model)
+            # Check if this is SAIF format (/v1/completions not /v1/chat/completions)
+            is_saif = "saif" in provider.lower() or "/completions" in base_url
             print(f"🧠 {provider}/{model}")
-            return OpenAI(api_key=api_key, base_url=base_url, timeout=120), model
+            if is_saif:
+                return None, model, provider  # SAIF uses raw HTTP, not OpenAI client
+            return OpenAI(api_key=api_key, base_url=base_url, timeout=120), model, provider
 
-        # Try Ollama as last resort
+        # 2. Auto-detect: try Hayula Gateway
+        try:
+            import urllib.request
+            req = urllib.request.Request("http://localhost:3456/v1/models", method="GET")
+            urllib.request.urlopen(req, timeout=2)
+            c = OpenAI(api_key="no-key", base_url="http://localhost:3456/v1", timeout=120)
+            print(f"🧠 hayula/{model} (auto-detected)")
+            self.cfg.set("provider", "hayula")
+            return c, model, "hayula"
+        except Exception:
+            pass
+
+        # 3. Auto-detect: try Ollama
         try:
             import urllib.request
             urllib.request.urlopen("http://localhost:11434/api/tags", timeout=2)
             c = OpenAI(api_key="ollama", base_url="http://localhost:11434/v1", timeout=120)
             model = self._detect_best_ollama_model("qwen3:32b")
             print(f"🧠 ollama/{model} (auto-detected)")
-            return c, model
+            self.cfg.set("provider", "ollama")
+            return c, model, "ollama"
         except Exception:
-            print("❌ No API key. Set DEEPSEEK_API_KEY or OPENAI_API_KEY or start Ollama.")
-            print("   Providers: deepseek, openai, groq, anthropic, ollama")
-            sys.exit(1)
+            pass
+
+        # 4. Auto-detect: try SAIF
+        try:
+            import urllib.request
+            data = b'{"prompt":"hi","max_tokens":1}'
+            req = urllib.request.Request("http://localhost:8443/v1/completions", data=data,
+                                           headers={"Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=2)
+            print(f"🧠 saif/{model} (auto-detected)")
+            self.cfg.set("provider", "hayula_saif")
+            return None, model, "hayula_saif"
+        except Exception:
+            pass
+
+        # 5. Last resort: try env var providers
+        for provider_name in ["deepseek", "openrouter", "openai", "groq"]:
+            info = {"deepseek": ("DEEPSEEK_API_KEY", "https://api.deepseek.com/v1"),
+                    "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"),
+                    "openai": ("OPENAI_API_KEY", "https://api.openai.com/v1"),
+                    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1")}.get(provider_name)
+            if info:
+                env_key = info[0]
+                env_url = info[1]
+                k = os.environ.get(env_key)
+                if k:
+                    c = OpenAI(api_key=k, base_url=env_url, timeout=120)
+                    print(f"🧠 {provider_name}/{model} (from env)")
+                    self.cfg.set("provider", provider_name)
+                    return c, model, provider_name
+
+        print("⚠️ No local AI or API key found.")
+        print("   Start Ollama, Hayula Gateway, or set DEEPSEEK_API_KEY / OPENAI_API_KEY")
+        print("   Running in offline mode — limited to file operations.")
+        return None, "offline", "offline"
 
     def _detect_best_ollama_model(self, fallback: str) -> str:
         """Detect the best available Ollama model."""
@@ -220,7 +269,7 @@ TOOL: grep("def ", "src/")
 TOOL: bash("python3 main.py")"""
 
     def run(self, task: str) -> str:
-        print(f"\n{'='*50}\n  Uta v3 — {self.cwd.name}\n  Model: {self.model}\n  {task[:80]}\n{'='*50}")
+        print(f"\n{'='*50}\n  Uta v7.1.0 — {self.cwd.name}\n  Model: {self.model} ({self.provider})\n  {task[:80]}\n{'='*50}")
 
         self.cost.reset()
         self.turn_count = 0
@@ -240,16 +289,40 @@ TOOL: bash("python3 main.py")"""
             print(f"\n── Turn {turn+1}/{self.max_turns} ──")
 
             try:
-                r = self.client.chat.completions.create(
-                    model=self.model, messages=self.msg,
-                    temperature=self.cfg.get("temperature", 0.3),
-                    max_tokens=4096, timeout=120)
-                resp = r.choices[0].message.content
-
-                if hasattr(r, 'usage') and r.usage:
-                    self.cost.add_usage(
-                        r.usage.prompt_tokens or 0,
-                        r.usage.completion_tokens or 0)
+                if self.provider == "hayula_saif" or (self.client is None and self.provider == "offline"):
+                    # SAIF format: /v1/completions (not chat)
+                    if self.provider == "offline":
+                        return "⚠️ Offline mode: no AI provider available. Start Hayula Gateway, Ollama, or set an API key."
+                    import urllib.request as ureq
+                    prompt_text = ""
+                    for m in self.msg:
+                        if m["role"] == "user":
+                            prompt_text += m["content"] + "\n"
+                    saif_data = json.dumps({
+                        "prompt": prompt_text.strip(),
+                        "model": "webapp",
+                        "max_tokens": 4096,
+                        "temperature": self.cfg.get("temperature", 0.3),
+                    }).encode()
+                    saif_req = ureq.Request(
+                        self.cfg.get_base_url(),
+                        data=saif_data,
+                        headers={"Content-Type": "application/json"},
+                        method="POST"
+                    )
+                    with ureq.urlopen(saif_req, timeout=120) as saif_resp:
+                        saif_result = json.loads(saif_resp.read())
+                    resp = saif_result.get("response", "")
+                else:
+                    r = self.client.chat.completions.create(
+                        model=self.model, messages=self.msg,
+                        temperature=self.cfg.get("temperature", 0.3),
+                        max_tokens=4096, timeout=120)
+                    resp = r.choices[0].message.content
+                    if hasattr(r, 'usage') and r.usage:
+                        self.cost.add_usage(
+                            r.usage.prompt_tokens or 0,
+                            r.usage.completion_tokens or 0)
             except Exception as e:
                 return f"API error: {e}"
 

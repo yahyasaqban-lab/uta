@@ -1,0 +1,52 @@
+{
+  "name": "hayula-skills",
+  "version": "1.0.0",
+  "description": "Hayula Skills — Security Audit, Exploit PoC, Code Review, Arabic (عربي)",
+  "author": "Hayula Labs",
+  "default_enabled": true,
+  "mcp_servers": {
+    "hayula-skills": {
+      "command": "python3",
+      "args": ["plugins/hayula-skills/mcp-server.py"],
+      "env": {
+        "HAYULA_GATEWAY": "http://localhost:3456/v1",
+        "HAYULA_MODEL": "BinSaqban/Averroes-Q-Instruct",
+        "SAIF_API": "http://localhost:8443/v1/completions"
+      }
+    }
+  },
+  "hooks": {
+    "sessionstart": [
+      {
+        "type": "prompt",
+        "content": "🐉 Hayula Skills available: /hayula_security_audit (security analysis), /hayula_exploit_poc (exploit generation), /hayula_code_review (code review), /hayula_arabic (Arabic language services)"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "name": "hayula-audit",
+      "description": "🔍 Run security audit on selected code",
+      "allowed-tools": "HayulaSkills(hayula_security_audit)",
+      "argument-hint": "CODE [--language python]"
+    },
+    {
+      "name": "hayula-review",
+      "description": "📝 Review code for quality and bugs",
+      "allowed-tools": "HayulaSkills(hayula_code_review)",
+      "argument-hint": "CODE [--focus security|performance|style]"
+    },
+    {
+      "name": "hayula-exploit",
+      "description": "💥 Generate exploit PoC for a vulnerability type",
+      "allowed-tools": "HayulaSkills(hayula_exploit_poc)",
+      "argument-hint": "VULN_TYPE [--context 'target app details']"
+    },
+    {
+      "name": "hayula-arabic",
+      "description": "🌐 Arabic language services (translate, explain, write, summarize)",
+      "allowed-tools": "HayulaSkills(hayula_arabic)",
+      "argument-hint": "TEXT [--mode translate|explain|write|summarize]"
+    }
+  ]
+}

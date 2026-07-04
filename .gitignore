@@ -21,3 +21,7 @@ src-tauri/gen/android/**/build/
 
 # OS files
 Thumbs.db
+
+# Build artifacts
+.vsix-build/
+*.vsix
