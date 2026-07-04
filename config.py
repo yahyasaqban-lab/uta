@@ -25,13 +25,17 @@ DEFAULT_SETTINGS = {
 
 # Known provider URLs and key env vars
 KNOWN_PROVIDERS = {
-    "hayula":     {"base_url": "http://localhost:3456/v1",             "key": None},
-    "hayula_saif":{"base_url": "http://localhost:8443/v1/completions", "key": None},
-    "ollama":     {"base_url": "http://localhost:11434/v1",            "key": None},
-    "deepseek":   {"base_url": "https://api.deepseek.com/v1",          "key_env": "DEEPSEEK_API_KEY"},
-    "openrouter": {"base_url": "https://openrouter.ai/api/v1",        "key_env": "OPENROUTER_API_KEY"},
-    "openai":     {"base_url": "https://api.openai.com/v1",           "key_env": "OPENAI_API_KEY"},
-    "groq":       {"base_url": "https://api.groq.com/openai/v1",      "key_env": "GROQ_API_KEY"},
+    "hayula":     {"base_url": "http://localhost:3456/v1",             "key": None, "type": "openai"},
+    "hayula_saif":{"base_url": "http://localhost:8443/v1/completions", "key": None, "type": "saif"},
+    "hayula_connect":{"base_url": "http://localhost:9800/v1",         "key": None, "type": "openai"},
+    "hayula_guard":{"base_url": "http://localhost:8455/v1",           "key": None, "type": "openai"},
+    "hayula_monitor":{"base_url": "http://localhost:9090/api",        "key": None, "type": "monitor"},
+    "hayula_engine":{"base_url": "http://localhost:9801/v1",          "key": None, "type": "openai"},
+    "ollama":     {"base_url": "http://localhost:11434/v1",            "key": None, "type": "openai"},
+    "deepseek":   {"base_url": "https://api.deepseek.com/v1",          "key_env": "DEEPSEEK_API_KEY", "type": "openai"},
+    "openrouter": {"base_url": "https://openrouter.ai/api/v1",        "key_env": "OPENROUTER_API_KEY", "type": "openai"},
+    "openai":     {"base_url": "https://api.openai.com/v1",           "key_env": "OPENAI_API_KEY", "type": "openai"},
+    "groq":       {"base_url": "https://api.groq.com/openai/v1",      "key_env": "GROQ_API_KEY", "type": "openai"},
 }
 
 
@@ -93,44 +97,55 @@ class Config:
         """Auto-detect which providers are reachable. Returns ordered list of (name, info)."""
         available = []
 
-        # 1. Check Hayula Gateway (:3456) — local AI
-        try:
-            import urllib.request
-            req = urllib.request.Request("http://localhost:3456/v1/models", method="GET")
-            urllib.request.urlopen(req, timeout=2)
+        # 1. Check Hayula Gateway (:3456) — main AI gateway
+        if self._check_endpoint("http://localhost:3456/v1/models"):
             available.append(("hayula", KNOWN_PROVIDERS["hayula"]))
-        except Exception:
-            pass
 
         # 2. Check SAIF (:8443) — security specialists
-        try:
-            import urllib.request
-            req = urllib.request.Request("http://localhost:8443/v1/completions", 
-                                          data=b'{"prompt":"hi","max_tokens":1}',
-                                          headers={"Content-Type": "application/json"},
-                                          method="POST")
-            urllib.request.urlopen(req, timeout=2)
+        if self._check_endpoint("http://localhost:8443/v1/completions", post_data='{"prompt":"hi","max_tokens":1}'):
             available.append(("hayula_saif", KNOWN_PROVIDERS["hayula_saif"]))
-        except Exception:
-            pass
 
-        # 3. Check Ollama (:11434)
-        try:
-            import urllib.request
-            urllib.request.urlopen("http://localhost:11434/api/tags", timeout=2)
+        # 3. Check Hayula Connect (:9800) — service bridge
+        if self._check_endpoint("http://localhost:9800/v1/models"):
+            available.append(("hayula_connect", KNOWN_PROVIDERS["hayula_connect"]))
+
+        # 4. Check Hayula Guard (:8455) — Wafa safety
+        if self._check_endpoint("http://localhost:8455/v1/models"):
+            available.append(("hayula_guard", KNOWN_PROVIDERS["hayula_guard"]))
+
+        # 5. Check Hayula Engine (:9801) — orchestration
+        if self._check_endpoint("http://localhost:9801/v1/models"):
+            available.append(("hayula_engine", KNOWN_PROVIDERS["hayula_engine"]))
+
+        # 6. Check Ollama (:11434)
+        if self._check_endpoint("http://localhost:11434/api/tags"):
             available.append(("ollama", KNOWN_PROVIDERS["ollama"]))
-        except Exception:
-            pass
 
-        # 4. Check env vars for cloud providers
+        # 7. Check env vars for cloud providers
         for name, info in KNOWN_PROVIDERS.items():
-            if name in ("hayula", "hayula_saif", "ollama"):
-                continue  # already checked
+            if name in ("hayula", "hayula_saif", "hayula_connect", "hayula_guard",
+                        "hayula_monitor", "hayula_engine", "ollama"):
+                continue  # already checked above
             key_env = info.get("key_env")
             if key_env and os.environ.get(key_env):
                 available.append((name, info))
 
         return available
+
+    def _check_endpoint(self, url: str, post_data: str | None = None) -> bool:
+        """Check if an endpoint is reachable. Returns True/False."""
+        try:
+            import urllib.request
+            if post_data:
+                req = urllib.request.Request(url, data=post_data.encode(),
+                                              headers={"Content-Type": "application/json"},
+                                              method="POST")
+            else:
+                req = urllib.request.Request(url, method="GET")
+            urllib.request.urlopen(req, timeout=2)
+            return True
+        except Exception:
+            return False
 
     def get_api_key(self) -> str | None:
         """Return API key for the current or best-available provider."""

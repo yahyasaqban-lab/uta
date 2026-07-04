@@ -1,27 +1,69 @@
-# Uta project config — Hayula Edition
-# Providers: deepseek, hayula (Gateway), gemini
+# Uta project config — Hayula Ecosystem Edition
+# Auto-connects all Hayula ecosystem components
 {
   "settings": {
-    "model": "hayula",
-    "provider": "hayula",
+    "model": "auto",
+    "provider": "auto",
     "file_history": true,
     "compact_threshold": 60000,
-    "temperature": 0.3
+    "temperature": 0.3,
+    "ecosystem": {
+      "hayula_connect": true,
+      "hayula_skills": true,
+      "hayula_guard": true,
+      "hayula_monitor": true,
+      "hayula_engine": true
+    }
   },
   "providers": {
     "hayula": {
-      "name": "Hayula Gateway",
+      "name": "Hayula Gateway (All Models)",
       "base_url": "http://localhost:3456/v1",
-      "models": ["BinSaqban/Averroes-Q-Instruct"],
+      "models": ["BinSaqban/Averroes-Q-Instruct", "ollama/qwen3:32b"],
       "api_key": "none",
       "type": "openai"
     },
     "hayula_saif": {
       "name": "SAIF Security Specialists",
       "base_url": "http://localhost:8443/v1/completions",
-      "models": ["webapp"],
+      "models": ["saif/router", "saif/webapp", "saif/sqli", "saif/xss", "saif/rce"],
       "api_key": "none",
       "type": "saif"
+    },
+    "hayula_connect": {
+      "name": "Hayula Connect Bridge",
+      "base_url": "http://localhost:9800/v1",
+      "models": ["connect/default"],
+      "api_key": "none",
+      "type": "openai"
+    },
+    "hayula_guard": {
+      "name": "Wafa Safety Guard",
+      "base_url": "http://localhost:8455/v1",
+      "models": ["wafa/guard"],
+      "api_key": "none",
+      "type": "openai"
+    },
+    "hayula_monitor": {
+      "name": "Hayula Telemetry",
+      "base_url": "http://localhost:9090/api",
+      "models": [],
+      "api_key": "none",
+      "type": "monitor"
+    },
+    "hayula_engine": {
+      "name": "Hayula Orchestration Engine",
+      "base_url": "http://localhost:9801/v1",
+      "models": ["engine/orchestrator"],
+      "api_key": "none",
+      "type": "openai"
+    },
+    "ollama": {
+      "name": "Ollama Local",
+      "base_url": "http://localhost:11434/v1",
+      "models": [],
+      "api_key": "none",
+      "type": "openai"
     }
   },
   "mcp_servers": [
@@ -34,7 +76,69 @@
         "HAYULA_MODEL": "BinSaqban/Averroes-Q-Instruct",
         "SAIF_API": "http://localhost:8443/v1/completions"
       }
+    },
+    {
+      "name": "hayula-connect",
+      "command": "python3",
+      "args": ["-m", "hayula_connect.mcp_server"],
+      "enabled": false,
+      "description": "Hayula Connect — shared state & service bridge"
+    },
+    {
+      "name": "hayula-guard",
+      "command": "python3",
+      "args": ["-m", "hayula_guard.mcp_server"],
+      "enabled": false,
+      "description": "Wafa Safety Guard — content verification",
+      "env": {
+        "WAFA_API": "http://localhost:8455/v1"
+      }
+    },
+    {
+      "name": "hayula-monitor",
+      "command": "python3",
+      "args": ["-m", "hayula_monitor.mcp_server"],
+      "enabled": false,
+      "description": "Hayula Telemetry — usage & cost tracking"
+    },
+    {
+      "name": "hayula-engine",
+      "command": "python3",
+      "args": ["-m", "hayula_engine.mcp_server"],
+      "enabled": false,
+      "description": "Hayula Orchestration — multi-agent pipeline"
     }
   ],
-  "plugins": ["plugins/hayula-skills/plugin.json"]
+  "plugins": [
+    "plugins/hayula-skills/plugin.json"
+  ],
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m hayula_guard.scan --file $PATH",
+            "timeout": 10,
+            "enabled": false,
+            "description": "Scan written files with Wafa safety guard"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m hayula_monitor.log_session",
+            "timeout": 5,
+            "enabled": false,
+            "description": "Log session metrics to Hayula Monitor"
+          }
+        ]
+      }
+    ]
+  }
 }
