@@ -111,6 +111,7 @@ mod platform {
     pub fn load_plugin(_path: &Path) -> Result<LoadedPlugin, String> {
         Err("Plugin loading not supported on this platform".to_string())
     }
+    #[allow(dead_code)]
     pub fn scan_directory(_dir: &Path) -> Vec<LoadedPlugin> {
         Vec::new()
     }
@@ -152,6 +153,7 @@ mod platform {
         })
     }
 
+    #[allow(dead_code)]
     pub fn scan_directory(dir: &Path) -> Vec<LoadedPlugin> {
         let mut plugins = Vec::new();
         if !dir.exists() {

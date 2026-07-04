@@ -94,6 +94,7 @@ pub fn get_hooks_info(state: State<AppState>) -> Result<hooks::HookSystemInfo, S
 
 /// Get hooks for a specific event
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(dead_code)]
 pub struct HookFilter {
     pub event: String,
     pub tool_name: String,

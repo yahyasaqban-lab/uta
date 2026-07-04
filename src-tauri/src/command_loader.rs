@@ -74,6 +74,7 @@ struct CommandFrontmatter {
     hide_from_slash: bool,
     #[serde(default)]
     hide_from_slash_command_tool: bool,
+    #[allow(dead_code)]
     #[serde(default)]
     effort: String,
 }

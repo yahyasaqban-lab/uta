@@ -51,8 +51,13 @@ fn build_app() -> tauri::App {
             commands::get_app_info,
             commands::get_backend_url,
             commands::get_hooks_info,
+            commands::execute_hook,
             commands::get_commands_info,
             commands::run_command,
+            commands::search_commands,
+            commands::reload_commands,
+            commands::reload_hooks,
+            commands::reload_plugins,
         ])
         .on_window_event(|_window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {

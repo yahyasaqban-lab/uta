@@ -306,7 +306,7 @@ impl HookRegistry {
         };
 
         for (event_str, registrations) in &manifest.hooks {
-            if let Some(event) = HookEvent::from_str(event_str) {
+            if let Some(_event) = HookEvent::from_str(event_str) {
                 // We'll register via the scan_directory caller
                 println!("    📋 {} → {} ({} handlers)", source, event_str, registrations.len());
             }
