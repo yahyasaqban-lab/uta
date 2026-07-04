@@ -43,12 +43,16 @@ def build_web():
 
 def build_plugins():
     banner("Building Rust Plugin Host + Examples")
-    if os.name == 'nt':
-        # Windows: cargo build directly (no make)
-        run("cargo build --release", cwd=PLUGINS / "uta-plugin-host")
-        run("cargo build --release", cwd=PLUGINS / "examples/hello-plugin")
-    else:
-        run("make all", cwd=PLUGINS)
+    try:
+        if os.name == 'nt':
+            # Windows: cargo build directly (no make), skip on failure (optional examples)
+            run("cargo build --release", cwd=PLUGINS / "uta-plugin-host")
+            run("cargo build --release", cwd=PLUGINS / "examples/hello-plugin")
+        else:
+            run("make all", cwd=PLUGINS)
+    except Exception as e:
+        print(f"  ⚠ Plugin build skipped: {e}")
+        print("  (plugins are optional, continuing...)")
 
 def build_tauri():
     banner(f"Building Tauri Desktop App ({SYSTEM})")
