@@ -116,9 +116,13 @@ Or load it directly: `extension/` directory in this repo.
 
 ---
 
-## 📦 VS Code Extension (Coming Soon)
+## 📦 VS Code Extension
 
-A VS Code extension is in the works — stay tuned! Contributions welcome.
+Uta ships with a VS Code extension (`vscode-extension/uta-ai-hayula-7.1.0.vsix`) featuring WebSocket streaming (`ws://localhost:8765/ws/chat-enhanced`), live `/api/models` selection, tool call cards, inline approvals, and one-click **Apply to Editor**.
+
+```bash
+code --install-extension vscode-extension/uta-ai-hayula-7.1.0.vsix
+```
 
 ---
 
@@ -252,59 +256,55 @@ python3 setup.py clean
 
 ## Quick Start
 
+### One-Line Install
 ```bash
-# Run anything — no install needed if `uta` is in PATH
+curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/uta/main/install.sh | bash
+```
+
+```bash
+# Launch chatty interactive AI CLI (with ASCII welcome & live / commands)
+uta
+
+# Configure local or cloud provider, model & API key
+uta setup
+
+# Run a one-shot task
 uta "Fix all bugs in main.py"
 
-# Interactive chat
-uta -i
-
-# Cursor-style TUI
-uta --tui
-
-# Web GUI (http://localhost:3000)
-uta --web
-
-# API server only (http://localhost:8765)
-uta --api
-
-# Background daemon
-uta --daemon
-
-# Telegram bot
-uta --telegram
-
-# Desktop app
-uta --desktop
+# Short subcommands (no -- needed)
+uta web       # Web IDE (http://localhost:3000) + API (:8765)
+uta api       # Unified API + OpenAI-compatible /v1 proxy (:8765)
+uta tui       # Cursor-style Terminal UI
+uta mcp       # Stdio MCP server for Claude / Cursor / Antigravity
+uta models    # List discovered local & cloud models
+uta menu      # Classic arrow-key launcher menu
 ```
 
 ---
 
-## Menu (No Args)
+## Interactive CLI (No Args)
 
-Just run `uta` with no arguments to get an interactive menu:
+Run `uta` with no arguments to open the conversational AI CLI with the ASCII welcome banner and live `/` slash-command autocomplete (`↑↓` + `Tab` + `Enter`):
 
 ```
-  _______  _______  _______
- |   |   ||_     _||   _   |
- |   |   |  |   |  |       |
- |_______|  |___|  |___|___|
+  ██╗   ██╗████████╗ █████╗
+  ██║   ██║╚══██╔══╝██╔══██╗
+  ██║   ██║   ██║   ███████║
+  ██║   ██║   ██║   ██╔══██║
+  ╚██████╔╝   ██║   ██║  ██║
+   ╚═════╝    ╚═╝   ╚═╝  ╚═╝
+  Hey! I'm Uta (ollama/qwen3:32b) — project
+  Ask me anything, or tell me what to build. Type /help for options.
 
-  v7 — AI Coding Environment
-  Working in: /home/you/project
-
-  ▶ 💬  Chat             Interactive AI chat session
-    🖥️  Terminal UI     Textual-based TUI IDE
-    🌐  Web GUI          Web IDE (Cursor-competitive)
-    📡  API Server       API server on port 8765
-    ⚙️  CLI              Run a direct command
-    🤖  Daemon           Start/Stop background daemon
-    🚀  Task             Run a one-shot AI task
-    📋  Queue            View task queue
-    📞  Telegram         Start Telegram bot
-    ❓  Help             Show all CLI options
-
-  ↑↓ navigate  ↵ select  q quit
+❯ /
+  ▶ /setup     Configure provider, model & API key
+    /models    List available local & cloud models
+    /model     Switch active model
+    /tools     List registered agent tools
+    /clear     Reset conversation history
+    /web       Launch Web IDE
+    /tui       Launch Terminal UI
+    /menu      Open arrow-key launcher menu
 ```
 
 ---
@@ -312,25 +312,24 @@ Just run `uta` with no arguments to get an interactive menu:
 ## Full CLI Usage
 
 ```bash
-uta <task>               Run a task
-uta --web                Start Web GUI + API server
-uta --api                Start API server only
-uta --tui                Terminal UI (Cursor-style IDE)
-uta -i                   Interactive mode
-uta --daemon             Start background daemon
-uta --chat               Interactive chat with daemon
-uta --telegram           Start Telegram bot
-uta --desktop            Launch native Tauri desktop app
-uta --model <model>      Override AI model
-uta --provider <prov>    Override AI provider
-uta -C /path             Set working directory
-uta --diff <a> <b>       Side-by-side file diff
-uta --queue              View task queue
-uta --status             Daemon status
-uta --stop               Stop daemon
-uta --gemini-ping        Test Gemini API connection
-uta --gemini-free <txt>  Route through Gemini free tier
-uta --magic-doc-scan     Scan for MAGIC DOC files
+uta                        Interactive conversational AI CLI
+uta <task>                 Run a one-shot task
+uta setup                  Interactive provider, model & API key setup
+uta models                 List discovered local & cloud models
+uta web                    Start Web GUI + API server
+uta api                    Start API server + /v1 OpenAI proxy (:8765)
+uta tui                    Terminal UI (Cursor-style IDE)
+uta mcp                    Run as stdio MCP server (21 tools)
+uta menu                   Open arrow-key launcher menu
+uta daemon                 Start background daemon
+uta chat                   Interactive chat with daemon
+uta --model <model>        Override AI model
+uta --provider <prov>      Override AI provider
+uta --api-key <key>        Pass API key inline
+uta --base-url <url>       Pass custom OpenAI-compatible base URL
+uta -C /path               Set working directory
+uta --diff <a> <b>         Side-by-side file diff
+uta --status / --stop      Daemon status / stop
 ```
 
 ---
@@ -416,21 +415,27 @@ uta -i                                   # Interactive (auto-allow)
 
 ---
 
-## Models
+## Models & Providers
 
-Any provider with an API key works:
+Pick any local or cloud provider in **`uta setup`**, in the Web IDE **⚙️ API & Model Settings**, or via `--provider`:
 
-| Provider   | Env Var               | Example Model               |
-|------------|-----------------------|-----------------------------|
-| **DeepSeek**  | `DEEPSEEK_API_KEY`  | `deepseek-chat`             |
-| **OpenRouter**| `OPENROUTER_API_KEY`| Any model via OpenRouter    |
-| **OpenAI**    | `OPENAI_API_KEY`    | `gpt-4o`, `gpt-4o-mini`    |
-| **Anthropic** | `ANTHROPIC_API_KEY` | `claude-sonnet-4`           |
-| **Gemini**    | `GEMINI_API_KEY`    | `gemini-2.0-flash` (free!)  |
-| **Groq**      | `GROQ_API_KEY`      | `llama-3.3-70b` (fast!)     |
-| **Local**     | (none)              | Ollama, llama.cpp           |
+| Provider | Env Var / Endpoint | Default Model |
+|----------|--------------------|---------------|
+| **Ollama (Local)** | `localhost:11434/v1` | Auto-detected (e.g. `qwen3:32b`) |
+| **LM Studio (Local)** | `localhost:1234/v1` | Loaded local model |
+| **vLLM / llama.cpp** | `:8000/v1` · `:8080/v1` | Loaded local model |
+| **Hayula Gateway** | `localhost:3456/v1` | `BinSaqban/Averroes-Q-Instruct` |
+| **Claude (Anthropic)** | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
+| **Gemini (Google)** | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| **OpenAI** | `OPENAI_API_KEY` | `gpt-4o` |
+| **DeepSeek** | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| **Mistral** | `MISTRAL_API_KEY` | `mistral-large-latest` |
+| **Groq** | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
+| **OpenRouter** | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4` |
+| **xAI (Grok)** | `XAI_API_KEY` | `grok-3` |
+| **Together / Fireworks / Qwen** | `TOGETHER_API_KEY` / `FIREWORKS_API_KEY` / `DASHSCOPE_API_KEY` | Provider defaults |
 
-Override per session: `uta --model gpt-4o --provider openai "task"`
+You can also point any OpenAI-compatible client at Uta's own proxy (`http://localhost:8765/v1`) to give any external app a local LLM with Uta's 21 tools.
 
 ---
 
