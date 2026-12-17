@@ -68,7 +68,58 @@ export default function ChatPanel({
     }
   }
 
+const SLASH_COMMANDS = [
+  { cmd: '/plan ', desc: 'Generate a structured plan for a goal' },
+  { cmd: '/execute', desc: 'Execute the next step of the current plan' },
+  { cmd: '/plan_status', desc: 'Show active plan progress' },
+  { cmd: '/diff', desc: 'Show git diff of uncommitted changes' },
+  { cmd: '/tools', desc: 'List all available agent tools' },
+  { cmd: '/memory today', desc: 'Show today’s memory notes' },
+  { cmd: '/cost', desc: 'Show session token & cost summary' },
+]
+
+  const [slashIndex, setSlashIndex] = useState(0)
+  const slashQuery = input.startsWith('/') && !input.includes('\n') && !input.includes(' ') ? input.toLowerCase() : null
+  const filteredSlash = slashQuery !== null
+    ? SLASH_COMMANDS.filter(c => c.cmd.toLowerCase().startsWith(slashQuery))
+    : []
+
+  const pickSlash = (cmd) => {
+    setInput(cmd)
+    setSlashIndex(0)
+    inputRef.current?.focus()
+  }
+
   const handleKeyDown = (e) => {
+    if (filteredSlash.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSlashIndex(i => (i + 1) % filteredSlash.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSlashIndex(i => (i - 1 + filteredSlash.length) % filteredSlash.length)
+        return
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        pickSlash(filteredSlash[slashIndex]?.cmd || filteredSlash[0].cmd)
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        const chosen = filteredSlash[slashIndex]
+        if (chosen && input !== chosen.cmd.trim()) {
+          e.preventDefault()
+          pickSlash(chosen.cmd)
+          return
+        }
+      }
+      if (e.key === 'Escape') {
+        setInput('')
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSubmit()
@@ -77,6 +128,7 @@ export default function ChatPanel({
 
   const handleInputChange = (e) => {
     setInput(e.target.value)
+    setSlashIndex(0)
     e.target.style.height = 'auto'
     e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`
   }
@@ -257,7 +309,22 @@ export default function ChatPanel({
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="chat-composer-wrap">
+      <div className="chat-composer-wrap" style={{ position: 'relative' }}>
+        {filteredSlash.length > 0 && (
+          <div className="slash-menu">
+            {filteredSlash.map((item, idx) => (
+              <button
+                key={item.cmd}
+                type="button"
+                className={`slash-item ${idx === slashIndex ? 'active' : ''}`}
+                onClick={() => pickSlash(item.cmd)}
+              >
+                <span className="slash-cmd">{item.cmd.trim()}</span>
+                <span className="slash-desc">{item.desc}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {currentFile && (
           <div className="chat-context-bar">
             <button

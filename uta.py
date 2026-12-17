@@ -322,6 +322,11 @@ def _run_web_api(a, uta_dir, python):
 def main():
     import argparse
 
+    # Short subcommand aliases: `uta web`, `uta api`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`
+    _SHORT_CMDS = {"web", "api", "tui", "mcp", "setup", "models", "menu", "status", "stop", "daemon", "chat"}
+    if len(sys.argv) >= 2 and sys.argv[1] in _SHORT_CMDS:
+        sys.argv[1] = f"--{sys.argv[1]}"
+
     p = argparse.ArgumentParser(
         description="Uta v7 — AI Coding Agent Platform",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -383,6 +388,7 @@ def main():
     p.add_argument("--web", action="store_true", help="Start API server + Web GUI (http://localhost:3000)")
     p.add_argument("--api", action="store_true", help="Start API server only (http://localhost:8765)")
     p.add_argument("--mcp", action="store_true", help="Run as stdio MCP server for external AI agents")
+    p.add_argument("--menu", action="store_true", help="Open classic arrow-key launcher menu")
 
     a = p.parse_args()
 
@@ -699,33 +705,52 @@ def main():
             print(f"  • {m['provider']}/{m['id']} [{tag}]")
         return
 
-    if a.setup:
+    def _run_setup_wizard(cfg_obj):
         from config import KNOWN_PROVIDERS
         provs = ["ollama", "lmstudio", "vllm", "llamacpp", "hayula",
                  "anthropic", "gemini", "openai", "deepseek", "mistral", "groq", "openrouter", "xai"]
-        print("\n🔧 Uta CLI Setup — Select Provider:")
+        print("\n\x1b[1;36m🔧 Uta Setup — Select Provider:\x1b[0m")
         for idx, p_name in enumerate(provs, 1):
             info = KNOWN_PROVIDERS.get(p_name, {})
             def_m = info.get("default_model", "auto")
-            print(f"  {idx:2d}. {p_name:<12} ({def_m})")
+            print(f"  \x1b[90m{idx:2d}.\x1b[0m {p_name:<12} \x1b[90m({def_m})\x1b[0m")
         choice = input("\nChoose number or name: ").strip()
         if choice.isdigit() and 1 <= int(choice) <= len(provs):
             chosen = provs[int(choice) - 1]
         elif choice in KNOWN_PROVIDERS:
             chosen = choice
         else:
-            print("Cancelled."); return
-        cfg.set("provider", chosen)
+            print("Cancelled."); return False
+        cfg_obj.set("provider", chosen)
         info = KNOWN_PROVIDERS.get(chosen, {})
         def_model = info.get("default_model", "auto")
         m_in = input(f"Model [{def_model}]: ").strip() or def_model
-        cfg.set("model", m_in)
+        cfg_obj.set("model", m_in)
         if info.get("key_env"):
             k_in = input(f"API Key ({info['key_env']}): ").strip()
             if k_in:
-                cfg.set("api_key", k_in)
-        saved_path = cfg.save_global()
-        print(f"✅ Saved {chosen}/{m_in} to {saved_path}")
+                cfg_obj.set("api_key", k_in)
+        saved_path = cfg_obj.save_global()
+        print(f"\x1b[32m✅ Saved {chosen}/{m_in} to {saved_path}\x1b[0m")
+        return True
+
+    def _print_welcome(ag):
+        print("""\x1b[1;36m
+  ██╗   ██╗████████╗ █████╗ 
+  ██║   ██║╚══██╔══╝██╔══██╗
+  ██║   ██║   ██║   ███████║
+  ██║   ██║   ██║   ██╔══██║
+  ╚██████╔╝   ██║   ██║  ██║
+   ╚═════╝    ╚═╝   ╚═╝  ╚═╝\x1b[0m""")
+        print(f"  \x1b[1mHey! I'm Uta\x1b[0m \x1b[90m({ag.provider}/{ag.model}) — {cwd.name}\x1b[0m")
+        print(f"  \x1b[90mAsk me anything, or tell me what to build. Type /help for options.\x1b[0m\n")
+
+    if a.setup:
+        _run_setup_wizard(cfg)
+        return
+
+    if a.menu:
+        _interactive_menu(cwd, UTA_DIR)
         return
 
     if a.task:
@@ -734,28 +759,193 @@ def main():
         task_str = " ".join(a.task)
         r = ag.run(task_str)
         print(f"\n✅ {r}" if not a.quiet else r)
-    elif a.interactive:
+    else:
         from core import Agent
-        ag = Agent(cwd=cwd, mode=mode, cfg=cfg)
-        print(f"💻 Uta v7 — {cwd}  (model: {ag.model})")
-        print("Type a task, or /help for commands. Ctrl+C or 'exit' to quit.")
+        ag = Agent(cwd=cwd, mode="allow" if a.interactive else mode, cfg=cfg)
+        _print_welcome(ag)
+
+        _CLI_SLASH = [
+            ("/setup", "Configure provider, model & API key"),
+            ("/models", "List available local & cloud models"),
+            ("/model ", "Switch active model"),
+            ("/tools", "List registered agent tools"),
+            ("/clear", "Reset conversation history"),
+            ("/web", "Launch Web IDE"),
+            ("/tui", "Launch Terminal UI"),
+            ("/menu", "Open arrow-key launcher menu"),
+            ("/help", "Show help"),
+        ]
+
+        def _read_prompt() -> str:
+            if not sys.stdin.isatty():
+                return input("\x1b[1;36m❯\x1b[0m ")
+            import tty, termios
+            fd = sys.stdin.fileno()
+            old = termios.tcgetattr(fd)
+            buf = ""
+            sel = 0
+            shown_lines = 0
+
+            def redraw():
+                nonlocal shown_lines
+                # Clear previously drawn menu lines below
+                if shown_lines > 0:
+                    sys.stdout.write(f"\x1b[s")
+                    for _ in range(shown_lines):
+                        sys.stdout.write("\n\x1b[2K")
+                    sys.stdout.write("\x1b[u")
+                    shown_lines = 0
+                sys.stdout.write(f"\r\x1b[2K\x1b[1;36m❯\x1b[0m {buf}")
+                if buf.startswith("/") and " " not in buf:
+                    matches = [c for c in _CLI_SLASH if c[0].startswith(buf.lower())]
+                    if matches:
+                        idx = sel % len(matches)
+                        sys.stdout.write("\x1b[s")
+                        for i, (cmd, desc) in enumerate(matches):
+                            marker = "\x1b[1;36m▶\x1b[0m" if i == idx else " "
+                            hl = "\x1b[36m" if i == idx else "\x1b[90m"
+                            sys.stdout.write(f"\n\x1b[2K  {marker} {hl}{cmd:<10}\x1b[0m \x1b[90m{desc}\x1b[0m")
+                        shown_lines = len(matches)
+                        sys.stdout.write("\x1b[u")
+                sys.stdout.flush()
+
+            try:
+                tty.setraw(fd)
+                redraw()
+                while True:
+                    ch = sys.stdin.read(1)
+                    if ch in ("\r", "\n"):
+                        # If user typed just '/' or partial match and pressed Enter, complete or submit
+                        if buf.startswith("/") and " " not in buf:
+                            matches = [c for c in _CLI_SLASH if c[0].startswith(buf.lower())]
+                            if matches and buf not in [m[0].strip() for m in matches]:
+                                buf = matches[sel % len(matches)][0]
+                                if buf.endswith(" "):
+                                    redraw()
+                                    continue
+                        if shown_lines > 0:
+                            sys.stdout.write("\x1b[s")
+                            for _ in range(shown_lines):
+                                sys.stdout.write("\n\x1b[2K")
+                            sys.stdout.write("\x1b[u")
+                        sys.stdout.write(f"\r\x1b[2K\x1b[1;36m❯\x1b[0m {buf}\n")
+                        sys.stdout.flush()
+                        return buf
+                    elif ch == "\x03":
+                        raise KeyboardInterrupt
+                    elif ch == "\x04" and not buf:
+                        raise EOFError
+                    elif ch in ("\x7f", "\b"):
+                        if buf:
+                            buf = buf[:-1]
+                            sel = 0
+                    elif ch == "\t":
+                        if buf.startswith("/") and " " not in buf:
+                            matches = [c for c in _CLI_SLASH if c[0].startswith(buf.lower())]
+                            if matches:
+                                buf = matches[sel % len(matches)][0]
+                                sel = 0
+                    elif ch == "\x1b":
+                        ch2 = sys.stdin.read(1)
+                        if ch2 == "[":
+                            ch3 = sys.stdin.read(1)
+                            if buf.startswith("/") and " " not in buf:
+                                matches = [c for c in _CLI_SLASH if c[0].startswith(buf.lower())]
+                                if matches:
+                                    if ch3 == "A":
+                                        sel = (sel - 1) % len(matches)
+                                    elif ch3 == "B":
+                                        sel = (sel + 1) % len(matches)
+                    elif ch >= " ":
+                        buf += ch
+                        sel = 0
+                    redraw()
+            finally:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
         while True:
             try:
-                t = input("\n🎯 > ").strip()
-                if t.lower() in ("quit", "exit", "q"):
-                    break
-                if t.lower() in ("help", "/help"):
-                    print(p.epilog)
+                t = _read_prompt().strip()
+                if not t:
                     continue
-                if t:
-                    result = ag.run(t)
-                    print(f"\n✅ {result}")
+                low = t.lower()
+                if low in ("quit", "exit", "q", "/exit", "/quit"):
+                    print("\x1b[90m👋 Bye!\x1b[0m")
+                    break
+                if low in ("help", "/help"):
+                    print("  /setup          Configure provider, model & API key")
+                    print("  /models         List available local & cloud models")
+                    print("  /model <name>   Switch model (e.g. /model qwen3:32b)")
+                    print("  /tools          List registered tools")
+                    print("  /clear          Reset conversation history")
+                    print("  /web            Launch Web IDE")
+                    print("  /tui            Launch Terminal UI")
+                    print("  /menu           Open arrow-key launcher menu")
+                    print("  exit            Quit Uta")
+                    continue
+                if low == "/clear":
+                    ag.reset_history()
+                    print("\x1b[90m↺ Conversation cleared.\x1b[0m")
+                    continue
+                if low == "/setup":
+                    if _run_setup_wizard(cfg):
+                        ag.set_model(cfg.get("model"), cfg.get("provider"))
+                        print(f"\x1b[36m🧠 Active: {ag.provider}/{ag.model}\x1b[0m")
+                    continue
+                if low == "/models":
+                    for m in cfg.list_available_models():
+                        tag = "local" if m.get("local") else "cloud"
+                        print(f"  • {m['provider']}/{m['id']} [{tag}]")
+                    continue
+                if low.startswith("/model "):
+                    new_m = t[7:].strip()
+                    if "/" in new_m and new_m.split("/", 1)[0] in ("ollama", "lmstudio", "vllm", "llamacpp", "hayula", "anthropic", "gemini", "openai", "deepseek", "mistral", "groq", "openrouter", "xai"):
+                        prov, mod = new_m.split("/", 1)
+                        ag.set_model(mod, prov)
+                    else:
+                        ag.set_model(new_m)
+                    print(f"\x1b[36m🧠 Switched to {ag.provider}/{ag.model}\x1b[0m")
+                    continue
+                if low == "/tools":
+                    print(ag.tools.list_tools())
+                    continue
+                if low == "/menu":
+                    _interactive_menu(cwd, UTA_DIR)
+                    return
+                if low == "/web":
+                    a.web = True
+                    _run_web_api(a, UTA_DIR, sys.executable)
+                    return
+                if low == "/tui":
+                    from tui import UtaTUI
+                    UtaTUI(cwd=cwd).run()
+                    return
+
+                print()
+                started_stream = False
+                for ev in ag.run_events(t, reset=False):
+                    et = ev.get("type")
+                    if et == "stream":
+                        started_stream = True
+                        print(ev.get("content", ""), end="", flush=True)
+                    elif et == "tool_start":
+                        if started_stream:
+                            print()
+                            started_stream = False
+                        print(f"  \x1b[36m🔧 {ev.get('name')}\x1b[0m\x1b[90m({ev.get('args', '')[:80]})\x1b[0m")
+                    elif et == "tool_result":
+                        res = ev.get("result", "").splitlines()[0] if ev.get("result") else ""
+                        print(f"     \x1b[90m↳ {res[:120]}\x1b[0m")
+                    elif et == "done":
+                        if not started_stream and ev.get("content"):
+                            print(ev.get("content"))
+                        else:
+                            print()
+                    elif et == "error":
+                        print(f"\x1b[31m❌ {ev.get('message')}\x1b[0m")
             except KeyboardInterrupt:
-                print("\n👋")
+                print("\n\x1b[90m👋 Bye!\x1b[0m")
                 break
-    else:
-        _interactive_menu(cwd, UTA_DIR)
-        return
 
 
 if __name__ == "__main__":
