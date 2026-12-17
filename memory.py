@@ -16,15 +16,16 @@ from pathlib import Path
 
 class Memory:
     def __init__(self, cfg):
+        from config import UTA_DIR
         mem_dir_rel = cfg.get("memory_dir", ".uta/memory")
         mem_dir = Path(mem_dir_rel)
         if not mem_dir.is_absolute():
-            mem_dir = Path.home() / ".uta" / "memory"
+            mem_dir = UTA_DIR / "memory"
         mem_dir.mkdir(parents=True, exist_ok=True)
         self.mem_dir = mem_dir
 
         # Long-term memory file
-        self.ltm_file = Path.home() / ".uta" / "memory.md"
+        self.ltm_file = UTA_DIR / "memory.md"
         if not self.ltm_file.exists():
             self.ltm_file.write_text("# Uta Memory\n\nPersistent notes across sessions.\n")
 

@@ -1,5 +1,9 @@
 """Uta — Tool Registry + MCP Bridge"""
 
+import inspect
+import subprocess
+from pathlib import Path
+
 from .files import FileTools
 from .git import GitTools
 from .web import WebTools
@@ -10,6 +14,8 @@ class ToolRegistry:
     """Central registry that collects all built-in tools + MCP tools."""
 
     def __init__(self, cwd, perm, cfg):
+        self.cwd = Path(cwd)
+        self.perm = perm
         self.cfg = cfg
         self.file_tools = FileTools(cwd, perm, cfg)
         self.git_tools = GitTools(cwd, perm)
@@ -20,6 +26,8 @@ class ToolRegistry:
     def get_tool_map(self):
         """Return dict of name -> callable for all tools."""
         tm = {
+            # Shell
+            "bash": self.bash,
             # File ops
             "read": self.file_tools.read,
             "write": self.file_tools.write,
@@ -57,6 +65,69 @@ class ToolRegistry:
             except Exception:
                 pass
         return tm
+
+    def bash(self, command: str, timeout: int = 30) -> str:
+        """Execute a shell command in the workspace directory."""
+        if not command or not command.strip():
+            return "Error: empty command"
+        if not self.perm.check(f"bash: {command}", "dangerous"):
+            return "DENIED by permission policy"
+        try:
+            r = subprocess.run(
+                command,
+                shell=True,
+                capture_output=True,
+                text=True,
+                cwd=str(self.cwd),
+                timeout=max(1, min(int(timeout), 300)),
+            )
+            out = (r.stdout or "") + (f"\n[stderr]\n{r.stderr}" if r.stderr else "")
+            out = out.strip() or f"(exit code {r.returncode}, no output)"
+            if r.returncode != 0:
+                out = f"[exit {r.returncode}]\n{out}"
+            return out[:4000]
+        except subprocess.TimeoutExpired:
+            return f"Command timed out after {timeout}s: {command}"
+        except Exception as e:
+            return f"Command error: {e}"
+
+    def get_openai_tools(self) -> list[dict]:
+        """Generate OpenAI-compatible function-calling schemas for all registered tools."""
+        type_map = {
+            int: "integer",
+            float: "number",
+            bool: "boolean",
+            str: "string",
+        }
+        schemas = []
+        for name, fn in sorted(self.get_tool_map().items()):
+            doc = (inspect.getdoc(fn) or f"Execute {name}").splitlines()[0]
+            sig = inspect.signature(fn)
+            props = {}
+            required = []
+            for pname, param in sig.parameters.items():
+                if pname == "self":
+                    continue
+                if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                    continue
+                ann = param.annotation
+                jtype = type_map.get(ann, "string")
+                props[pname] = {"type": jtype}
+                if param.default is inspect.Parameter.empty:
+                    required.append(pname)
+            schemas.append({
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": doc,
+                    "parameters": {
+                        "type": "object",
+                        "properties": props,
+                        "required": required,
+                    },
+                },
+            })
+        return schemas
 
     def list_tools(self) -> str:
         tm = self.get_tool_map()

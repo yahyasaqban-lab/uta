@@ -11,16 +11,17 @@ The main agent loop coordinating:
 import json, os, re, sys, time
 from pathlib import Path
 
-# Auto-deps
-for pkg in ["openai", "requests"]:
+# Optional OpenAI SDK (auto-installs if online, graceful fallback if offline)
+try:
+    from openai import OpenAI
+except ImportError:
     try:
-        __import__(pkg)
-    except ImportError:
         import subprocess
-        subprocess.run([sys.executable, "-m", "pip", "install", pkg, "-q", "--break-system-packages"],
-                       capture_output=True)
-
-from openai import OpenAI
+        subprocess.run([sys.executable, "-m", "pip", "install", "openai", "-q", "--break-system-packages"],
+                       capture_output=True, timeout=15)
+        from openai import OpenAI
+    except Exception:
+        OpenAI = None
 
 from config import Config
 from tools import ToolRegistry
@@ -80,16 +81,22 @@ class CostTracker:
 # ── Permission System ──
 
 class Permission:
-    def __init__(self):
+    def __init__(self, on_approve=None):
         self.allowed = set()
         self.denied = set()
         self.mode = os.environ.get("UTA_MODE", "ask")
+        self.on_approve = on_approve  # Optional callback(cmd: str, level: str) -> bool
 
     def check(self, cmd: str, level: str = "medium") -> bool:
         if self.mode == "allow" or cmd in self.allowed:
             return True
         if self.mode == "deny" or cmd in self.denied:
             return False
+        if self.on_approve is not None:
+            return bool(self.on_approve(cmd, level))
+        if not sys.stdin or not sys.stdin.isatty():
+            # Non-interactive headless mode without callback: deny dangerous, allow safe/medium
+            return level == "safe"
         icons = {"safe": "📖", "medium": "⚠️", "dangerous": "🚨"}
         print(f"\n{icons.get(level, '⚠️')} [{level}] {cmd[:120]}")
         print("  [a]llow | [A]llow always | [d]eny | [D]eny always | s[k]ip")
@@ -108,22 +115,39 @@ class Permission:
 # ── Agent ──
 
 class Agent:
-    def __init__(self, cwd: Path, mode: str = "ask", cfg: Config | None = None):
-        self.cwd = cwd
-        self.cfg = cfg or Config(cwd)
-        self.perm = Permission()
+    def __init__(self, cwd: Path, mode: str = "ask", cfg: Config | None = None, on_approve=None):
+        self.cwd = Path(cwd)
+        self.cfg = cfg or Config(self.cwd)
+        self.perm = Permission(on_approve=on_approve)
         if mode:
             self.perm.mode = mode
         self.cost = CostTracker(self.cfg.get_model())
-        self.tools = ToolRegistry(cwd, self.perm, self.cfg)
-        self.hooks = HookRunner(cwd)
+        self.tools = ToolRegistry(self.cwd, self.perm, self.cfg)
+        self.hooks = HookRunner(self.cwd)
         self.memory = Memory(self.cfg)
         self.planner = PlanManager()
         self.msg = []
         self.max_turns = int(os.environ.get("MAX_TOOL_TURNS", str(self.cfg.get("max_turns", 50))))
         self.turn_count = 0
+        self._use_native_tools = True
         self.client, self.model, self.provider = self._init_model()
         self._compact_count = 0
+
+    def reset_history(self):
+        """Clear conversation history for a fresh session."""
+        self.msg = []
+        self.turn_count = 0
+        self.cost.reset()
+
+    def set_model(self, model: str, provider: str | None = None):
+        """Switch model and/or provider at runtime."""
+        if provider:
+            self.cfg.set("provider", provider)
+        if model:
+            self.cfg.set("model", model)
+        self._use_native_tools = True
+        self.client, self.model, self.provider = self._init_model()
+        self.cost.model = self.model
 
     def _init_model(self):
         """Initialize model client with auto-detect + fallback chain.
@@ -291,34 +315,65 @@ TOOL: bash("python3 main.py")"""
 
     def run(self, task: str) -> str:
         print(f"\n{'='*50}\n  Uta v7.1.0 — {self.cwd.name}\n  Model: {self.model} ({self.provider})\n  {task[:80]}\n{'='*50}")
+        final_text = ""
+        for ev in self.run_events(task, reset=True):
+            etype = ev.get("type")
+            if etype == "turn":
+                print(f"\n── Turn {ev['turn']}/{ev['max_turns']} ──")
+            elif etype == "stream":
+                print(ev.get("content", ""), end="", flush=True)
+            elif etype == "tool_start":
+                print(f"\n🔧 {ev.get('name')}({ev.get('args', '')[:80]})")
+            elif etype == "tool_result":
+                res = ev.get("result", "")
+                print(f"   ↳ {res[:200]}{'...' if len(res) > 200 else ''}")
+            elif etype == "done":
+                final_text = ev.get("content", "")
+                print(f"\n{ev.get('cost', '')}")
+            elif etype == "error":
+                final_text = ev.get("message", "Error")
+                print(f"\n❌ {final_text}")
+        return final_text
 
-        self.cost.reset()
-        self.turn_count = 0
+    def run_events(self, task: str, reset: bool = False, stop_event=None):
+        """Async-friendly event generator for CLI, WebSocket, and OpenAI-proxy consumers."""
+        if reset or not self.msg:
+            self.cost.reset()
+            self.turn_count = 0
+            self.msg = [{"role": "system", "content": self.system_prompt()}]
+        else:
+            # Refresh system prompt in case model/tools changed
+            self.msg[0] = {"role": "system", "content": self.system_prompt()}
 
         # Handle special commands
         special_result = self._handle_special_commands(task)
         if special_result is not None:
-            return special_result
+            yield {"type": "done", "content": special_result, "model": self.model,
+                   "provider": self.provider, "cost": self.cost.summary()}
+            return
 
-        self.msg = [
-            {"role": "system", "content": self.system_prompt()},
-            {"role": "user", "content": task}
-        ]
+        self.msg.append({"role": "user", "content": task})
 
         for turn in range(self.max_turns):
+            if stop_event is not None and stop_event.is_set():
+                yield {"type": "done", "content": "⏹ Stopped by user.", "model": self.model,
+                       "provider": self.provider, "cost": self.cost.summary()}
+                return
+
             self.turn_count = turn + 1
-            print(f"\n── Turn {turn+1}/{self.max_turns} ──")
+            yield {"type": "turn", "turn": self.turn_count, "max_turns": self.max_turns}
+
+            resp = ""
+            native_tool_calls = []
 
             try:
                 if self.provider == "hayula_saif" or (self.client is None and self.provider == "offline"):
-                    # SAIF format: /v1/completions (not chat)
                     if self.provider == "offline":
-                        return "⚠️ Offline mode: no AI provider available. Start Hayula Gateway, Ollama, or set an API key."
+                        msg = "⚠️ Offline mode: no AI provider available. Start Ollama, LM Studio, Hayula Gateway, or set an API key."
+                        yield {"type": "error", "message": msg}
+                        return
                     import urllib.request as ureq
-                    prompt_text = ""
-                    for m in self.msg:
-                        if m["role"] == "user":
-                            prompt_text += m["content"] + "\n"
+                    prompt_text = "\n".join(m["content"] for m in self.msg if m["role"] == "user" and m.get("content"))
                     saif_data = json.dumps({
                         "prompt": prompt_text.strip(),
                         "model": "webapp",
@@ -334,59 +389,233 @@ TOOL: bash("python3 main.py")"""
                     with ureq.urlopen(saif_req, timeout=120) as saif_resp:
                         saif_result = json.loads(saif_resp.read())
                     resp = saif_result.get("response", "")
+                    if resp:
+                        yield {"type": "stream", "content": resp}
                 else:
-                    r = self.client.chat.completions.create(
-                        model=self.model, messages=self.msg,
-                        temperature=self.cfg.get("temperature", 0.3),
-                        max_tokens=4096, timeout=120)
-                    resp = r.choices[0].message.content
-                    if hasattr(r, 'usage') and r.usage:
-                        self.cost.add_usage(
-                            r.usage.prompt_tokens or 0,
-                            r.usage.completion_tokens or 0)
+                    for item in self._call_llm_stream(stop_event=stop_event):
+                        if item[0] == "token":
+                            yield {"type": "stream", "content": item[1]}
+                        elif item[0] == "final":
+                            resp, native_tool_calls = item[1], item[2]
             except Exception as e:
-                return f"API error: {e}"
+                yield {"type": "error", "message": f"API error: {e}"}
+                return
+
+            if stop_event is not None and stop_event.is_set():
+                yield {"type": "done", "content": resp or "⏹ Stopped by user.", "model": self.model,
+                       "provider": self.provider, "cost": self.cost.summary()}
+                return
+
+            # 1. Execute native OpenAI tool_calls if present
+            if native_tool_calls:
+                self.msg.append({
+                    "role": "assistant",
+                    "content": resp or "",
+                    "tool_calls": native_tool_calls,
+                })
+                for tc in native_tool_calls:
+                    fn_info = tc.get("function", {})
+                    tname = fn_info.get("name", "")
+                    raw_args = fn_info.get("arguments", "{}")
+                    tc_id = tc.get("id") or f"call_{self.turn_count}_{tname}"
+                    try:
+                        kwargs = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+                    except Exception:
+                        kwargs = {}
+                    args_preview = json.dumps(kwargs, ensure_ascii=False)[:120]
+                    yield {"type": "tool_start", "id": tc_id, "name": tname, "args": args_preview}
+
+                    file_path = kwargs.get("p") or kwargs.get("path") if tname in ("read", "write", "edit", "grep", "glob") else None
+                    hook_results = self.hooks.run("pre", tname, file_path)
+                    result = self._call_tool_kwargs(tname, kwargs)
+                    hook_results.extend(self.hooks.run("post", tname, file_path))
+
+                    rtxt = result[:2000] + ("..." if len(result) > 2000 else "")
+                    yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
+
+                    tool_content = rtxt + (("\n" + "\n".join(hook_results)) if hook_results else "")
+                    self.msg.append({
+                        "role": "tool",
+                        "tool_call_id": tc_id,
+                        "content": tool_content,
+                    })
+                self._maybe_compact(turn)
+                continue
 
             if not resp:
                 continue
-            print(resp[:1000] + ("..." if len(resp) > 1000 else ""))
 
+            # 2. Check explicit DONE: marker
             if "DONE:" in resp.upper():
                 m = re.search(r'DONE:\s*(.*)', resp, re.DOTALL | re.IGNORECASE)
                 result = m.group(1).strip() if m else resp
-                print(f"\n{self.cost.summary()}")
-                return result
+                self.msg.append({"role": "assistant", "content": resp})
+                yield {"type": "done", "content": result, "model": self.model,
+                       "provider": self.provider, "cost": self.cost.summary()}
+                return
+
+            # 3. Fallback: parse <tool_call>...</tool_call> or TOOL: name(...)
+            xml_calls = self._extract_xml_tool_calls(resp)
+            if xml_calls:
+                self.msg.append({"role": "assistant", "content": resp})
+                combined = []
+                for idx, (tname, kwargs) in enumerate(xml_calls):
+                    tc_id = f"xml_{self.turn_count}_{idx}"
+                    args_preview = json.dumps(kwargs, ensure_ascii=False)[:120]
+                    yield {"type": "tool_start", "id": tc_id, "name": tname, "args": args_preview}
+                    file_path = kwargs.get("p") or kwargs.get("path") if tname in ("read", "write", "edit", "grep", "glob") else None
+                    hook_results = self.hooks.run("pre", tname, file_path)
+                    result = self._call_tool_kwargs(tname, kwargs)
+                    hook_results.extend(self.hooks.run("post", tname, file_path))
+                    rtxt = result[:1500] + ("..." if len(result) > 1500 else "")
+                    yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
+                    combined.append(f"<tool_{idx+1}> {tname}({args_preview})\n{rtxt}\n</tool_{idx+1}>")
+                self.msg.append({"role": "user", "content": "\n".join(combined)})
+                self._maybe_compact(turn)
+                continue
 
             results = self._do_tools(resp)
-            if not results:
-                if turn == 0 and len(resp) < 10:
-                    self.msg.append({"role": "assistant", "content": resp})
-                    print(f"\n{self.cost.summary()}")
-                    return f"{resp}\n{self.cost.summary()}"
-                self.msg.append({"role": "assistant", "content": resp})
-                self.msg.append({"role": "user", "content": "Continue. Use tools. Say DONE when finished."})
-            else:
+            if results:
                 combined = ""
                 for i, (tool_str, tool_result, hook_results) in enumerate(results):
+                    tname = tool_str.split("(", 1)[0]
+                    tc_id = f"txt_{self.turn_count}_{i}"
+                    yield {"type": "tool_start", "id": tc_id, "name": tname, "args": tool_str}
                     rtxt = tool_result[:1500] + ("..." if len(tool_result) > 1500 else "")
+                    yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
                     combined += f"\n<tool_{i+1}> {tool_str}\n{rtxt}\n</tool_{i+1}>"
                     if hook_results:
                         combined += f"\n<hooks_{i+1}>\n" + "\n".join(hook_results) + "\n</hooks_{i+1}>"
-                combined = combined.strip()
-
                 self.msg.append({"role": "assistant", "content": resp})
-                self.msg.append({"role": "user", "content": combined})
+                self.msg.append({"role": "user", "content": combined.strip()})
+                self._maybe_compact(turn)
+                continue
 
-                # Smart compaction
-                total_chars = sum(len(m.get("content", "")) for m in self.msg)
-                threshold = self.cfg.get("compact_threshold", 60000)
-                if total_chars > threshold * 2:
-                    self._smart_compact()
-                elif total_chars > threshold and turn > 3 and turn % 5 == 0:
-                    self._smart_compact()
+            # 4. No tool calls — natural completion for chat & Q&A
+            self.msg.append({"role": "assistant", "content": resp})
+            yield {"type": "done", "content": resp, "model": self.model,
+                   "provider": self.provider, "cost": self.cost.summary()}
+            return
 
-        print(f"\n{self.cost.summary()}")
-        return f"Max turns reached.\n{self.cost.summary()}"
+        yield {"type": "done", "content": f"Max turns reached.\n{self.cost.summary()}",
+               "model": self.model, "provider": self.provider, "cost": self.cost.summary()}
+
+    def _call_llm_stream(self, stop_event=None):
+        """Stream LLM tokens live with native tools, falling back cleanly for local models."""
+        kwargs = {
+            "model": self.model,
+            "messages": self.msg,
+            "temperature": self.cfg.get("temperature", 0.3),
+            "max_tokens": 4096,
+            "timeout": 120,
+            "stream": True,
+        }
+        if self._use_native_tools:
+            tools = self.tools.get_openai_tools()
+            if tools:
+                kwargs["tools"] = tools
+
+        try:
+            stream = self.client.chat.completions.create(**kwargs)
+        except Exception as e:
+            err_l = str(e).lower()
+            if self._use_native_tools and ("tool" in err_l or "400" in err_l or "422" in err_l or "unsupported" in err_l):
+                self._use_native_tools = False
+                kwargs.pop("tools", None)
+                stream = self.client.chat.completions.create(**kwargs)
+            else:
+                kwargs["stream"] = False
+                r = self.client.chat.completions.create(**kwargs)
+                msg = r.choices[0].message
+                if hasattr(r, "usage") and r.usage:
+                    self.cost.add_usage(r.usage.prompt_tokens or 0, r.usage.completion_tokens or 0)
+                tcalls = []
+                if getattr(msg, "tool_calls", None):
+                    for tc in msg.tool_calls:
+                        tcalls.append({
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+                        })
+                content = msg.content or ""
+                if content:
+                    yield ("token", content)
+                yield ("final", content, tcalls)
+                return
+
+        full_text = ""
+        tc_acc: dict[int, dict] = {}
+        for chunk in stream:
+            if stop_event is not None and stop_event.is_set():
+                break
+            if hasattr(chunk, "usage") and chunk.usage:
+                self.cost.add_usage(chunk.usage.prompt_tokens or 0, chunk.usage.completion_tokens or 0)
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            if getattr(delta, "content", None):
+                full_text += delta.content
+                yield ("token", delta.content)
+            if getattr(delta, "tool_calls", None):
+                for tc in delta.tool_calls:
+                    idx = getattr(tc, "index", 0) or 0
+                    entry = tc_acc.setdefault(idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                    if getattr(tc, "id", None):
+                        entry["id"] = tc.id
+                    if getattr(tc, "function", None):
+                        if getattr(tc.function, "name", None):
+                            entry["function"]["name"] += tc.function.name
+                        if getattr(tc.function, "arguments", None):
+                            entry["function"]["arguments"] += tc.function.arguments
+
+        tcalls = [tc_acc[i] for i in sorted(tc_acc.keys())]
+        yield ("final", full_text, tcalls)
+
+    def _extract_xml_tool_calls(self, resp: str) -> list[tuple[str, dict]]:
+        """Parse <tool_call>{"name": ..., "arguments": {...}}</tool_call> emitted by local models."""
+        calls = []
+        for m in re.finditer(r'<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>', resp):
+            try:
+                obj = json.loads(m.group(1))
+                name = str(obj.get("name", "")).strip()
+                args = obj.get("arguments", {})
+                if isinstance(args, str):
+                    args = json.loads(args)
+                if name:
+                    calls.append((name, args if isinstance(args, dict) else {}))
+            except Exception:
+                continue
+        return calls
+
+    def _call_tool_kwargs(self, name: str, kwargs: dict) -> str:
+        """Execute a registered tool using keyword arguments from JSON schemas."""
+        tool_map = self.tools.get_tool_map()
+        fn = tool_map.get(name)
+        if not fn:
+            return f"Unknown tool: {name}"
+        try:
+            res = fn(**kwargs)
+            return str(res) if not isinstance(res, str) else res[:3000]
+        except TypeError:
+            # Fallback to positional values if parameter names differed
+            try:
+                res = fn(*list(kwargs.values()))
+                return str(res) if not isinstance(res, str) else res[:3000]
+            except Exception as e:
+                return f"Tool error ({name}): {e}"
+        except Exception as e:
+            return f"Tool error ({name}): {e}"
+
+    def _maybe_compact(self, turn: int):
+        total_chars = sum(len(str(m.get("content", ""))) for m in self.msg)
+        default_thresh = 24000 if self.provider in ("ollama", "lmstudio", "llamacpp", "hayula_saif") else 60000
+        threshold = int(self.cfg.get("compact_threshold", default_thresh))
+        if self.provider in ("ollama", "lmstudio", "llamacpp") and threshold == 60000:
+            threshold = 24000
+        if total_chars > threshold * 1.5:
+            self._smart_compact()
+        elif total_chars > threshold and turn > 3 and turn % 4 == 0:
+            self._smart_compact()
 
     def _handle_special_commands(self, task: str) -> str | None:
         """Handle /commands that should be intercepted before the agent loop."""

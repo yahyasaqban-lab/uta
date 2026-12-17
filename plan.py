@@ -14,7 +14,9 @@ from datetime import datetime
 from pathlib import Path
 
 
-PLANS_DIR = Path.home() / ".uta" / "plans"
+from config import UTA_DIR
+
+PLANS_DIR = UTA_DIR / "plans"
 
 
 class Plan:

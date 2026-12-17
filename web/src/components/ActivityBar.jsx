@@ -21,7 +21,13 @@ export default function ActivityBar({ active, onActivityChange }) {
         </div>
       ))}
       <div className="activity-spacer" />
-      <div className="activity-icon" title="Settings">⚙️</div>
+      <div
+        className={`activity-icon ${active === 'settings' ? 'active' : ''}`}
+        onClick={() => onActivityChange('settings')}
+        title="Settings & Local Models"
+      >
+        ⚙️
+      </div>
     </div>
   )
 }

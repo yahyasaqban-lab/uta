@@ -15,7 +15,8 @@ import QuickOpen from './components/QuickOpen.jsx'
 import ContextMenu from './components/ContextMenu.jsx'
 import {
   fetchFileTree, readFile, writeFile, getIcon, getLang,
-  fetchHealth, fetchConfig, fetchGitStatus, fetchGitBranches,
+  fetchHealth, fetchConfig, updateConfig, fetchModels, resetChat,
+  fetchGitStatus, fetchGitBranches,
   aiCodeAction, UTA_LOGO, aiComplete, aiInlineEdit,
 } from './utils.js'
 
@@ -25,6 +26,8 @@ export default function App() {
   const [sidebarVisible, setSidebarVisible] = useState(true)
   const [bottomPanelHeight, setBottomPanelHeight] = useState(200)
   const [sidebarWidth, setSidebarWidth] = useState(280)
+  const [rightPanelVisible, setRightPanelVisible] = useState(true)
+  const [rightPanelWidth, setRightPanelWidth] = useState(360)
   const [bottomTab, setBottomTab] = useState('terminal')
   const [resizing, setResizing] = useState(null)
 
@@ -42,19 +45,30 @@ export default function App() {
 
   // Connection state
   const [connected, setConnected] = useState(false)
-  const [status, setStatus] = useState({ model: 'deepseek-chat', ws: 'disconnected', cwd: '' })
+  const [status, setStatus] = useState({ model: 'auto', ws: 'disconnected', cwd: '' })
   const chatWsRef = useRef(null)
   const terminalWsRef = useRef(null)
   const editorRef = useRef(null)
   const monacoRef = useRef(null)
 
-  // Chat state
+  // Chat & Agent state
   const [chatMessages, setChatMessages] = useState([
-    { sender: 'assistant', text: 'Welcome to Uta v7! How can I help you?' },
+    { sender: 'assistant', text: 'Welcome to Uta v7! Ask me to read files, edit code, run tests, or inspect git.' },
   ])
   const [streamingText, setStreamingText] = useState('')
+  const streamingTextRef = useRef('')
+  const [activeTools, setActiveTools] = useState([])
+  const activeToolsRef = useRef([])
+  const [pendingApproval, setPendingApproval] = useState(null)
   const [isStreaming, setIsStreaming] = useState(false)
-  const [chatModel, setChatModel] = useState('deepseek-chat')
+  const [chatModel, setChatModel] = useState('auto')
+  const [chatProvider, setChatProvider] = useState('auto')
+  const [availableModels, setAvailableModels] = useState([])
+  const [permMode, setPermMode] = useState('ask')
+  const [temperature, setTemperature] = useState(0.3)
+  const [baseUrl, setBaseUrl] = useState('http://localhost:11434/v1')
+  const [apiKeyInput, setApiKeyInput] = useState('')
+  const [settingsMsg, setSettingsMsg] = useState('')
 
   // Git state
   const [currentBranch, setCurrentBranch] = useState('main')
@@ -74,22 +88,30 @@ export default function App() {
 
   // ===== CONNECTION SETUP =====
   useEffect(() => {
-    // Health check
     fetchHealth().then(d => {
-      setStatus(s => ({ ...s, cwd: d.cwd || '' }))
+      setStatus(s => ({ ...s, cwd: d.cwd || '', model: d.model || s.model }))
+      if (d.model) setChatModel(d.model)
+      if (d.provider) setChatProvider(d.provider)
       setConnected(true)
     }).catch(() => setConnected(false))
 
-    // Config
     fetchConfig().then(d => {
-      if (d.model) setStatus(s => ({ ...s, model: d.model }))
-      if (d.chat_model) setChatModel(d.chat_model)
+      if (d.model) {
+        setStatus(s => ({ ...s, model: d.model }))
+        setChatModel(d.model)
+      }
+      if (d.provider) setChatProvider(d.provider)
+      if (d.base_url) setBaseUrl(d.base_url)
+      if (d.mode) setPermMode(d.mode)
+      if (typeof d.temperature === 'number') setTemperature(d.temperature)
     }).catch(() => {})
 
-    // File tree
+    fetchModels().then(d => {
+      setAvailableModels(d.models || [])
+    }).catch(() => {})
+
     fetchFileTree('.').then(d => setFiles(d.tree || [])).catch(() => {})
 
-    // Git status
     fetchGitStatus().then(d => {
       setCurrentBranch(d.branch || 'main')
     }).catch(() => {})
@@ -112,23 +134,48 @@ export default function App() {
     socket.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data)
-        if (data.type === 'stream') {
+        if (data.type === 'stream' || data.type === 'token') {
           setIsStreaming(true)
-          setStreamingText(prev => prev + (data.content || ''))
+          const chunk = data.content || ''
+          streamingTextRef.current += chunk
+          setStreamingText(streamingTextRef.current)
+        } else if (data.type === 'tool_start') {
+          setIsStreaming(true)
+          const next = [...activeToolsRef.current, { id: data.id, name: data.name, args: data.args, status: 'running' }]
+          activeToolsRef.current = next
+          setActiveTools(next)
+        } else if (data.type === 'tool_result') {
+          const next = activeToolsRef.current.map(t =>
+            t.id === data.id ? { ...t, result: data.result, status: 'done' } : t
+          )
+          activeToolsRef.current = next
+          setActiveTools(next)
+        } else if (data.type === 'approval_required') {
+          setPendingApproval({ id: data.id, command: data.command, level: data.level })
         } else if (data.type === 'response' || data.type === 'done') {
           setIsStreaming(false)
-          setChatMessages(prev => [...prev, { sender: 'assistant', text: data.content || streamingText }])
+          setPendingApproval(null)
+          const finalText = data.content || data.full_content || streamingTextRef.current || '(done)'
+          const finishedTools = activeToolsRef.current
+          setChatMessages(prev => [...prev, { sender: 'assistant', text: finalText, tools: finishedTools }])
+          streamingTextRef.current = ''
+          activeToolsRef.current = []
           setStreamingText('')
+          setActiveTools([])
         } else if (data.type === 'error') {
           setIsStreaming(false)
+          setPendingApproval(null)
+          streamingTextRef.current = ''
+          activeToolsRef.current = []
           setStreamingText('')
-          setChatMessages(prev => [...prev, { sender: 'assistant', text: `❌ Error: ${data.message}` }])
+          setActiveTools([])
+          setChatMessages(prev => [...prev, { sender: 'assistant', text: `❌ Error: ${data.message || data.content}` }])
         }
       } catch {
-        // Raw text stream
         if (typeof e.data === 'string') {
           setIsStreaming(true)
-          setStreamingText(prev => prev + e.data)
+          streamingTextRef.current += e.data
+          setStreamingText(streamingTextRef.current)
         }
       }
     }
@@ -232,15 +279,68 @@ export default function App() {
     }
     setChatMessages(prev => [...prev, { sender: 'user', text }])
     setIsStreaming(true)
+    streamingTextRef.current = ''
+    activeToolsRef.current = []
     setStreamingText('')
-    ws.send(JSON.stringify({ message: text, model: chatModel }))
-  }, [chatModel])
+    setActiveTools([])
+    ws.send(JSON.stringify({ type: 'chat', message: text, model: chatModel, provider: chatProvider }))
+  }, [chatModel, chatProvider])
+
+  const stopChat = useCallback(() => {
+    if (chatWsRef.current && chatWsRef.current.readyState === WebSocket.OPEN) {
+      chatWsRef.current.send(JSON.stringify({ type: 'stop' }))
+    }
+  }, [])
+
+  const handleApprovalResponse = useCallback((id, approved, always = false) => {
+    if (chatWsRef.current && chatWsRef.current.readyState === WebSocket.OPEN) {
+      chatWsRef.current.send(JSON.stringify({ type: 'approval_response', id, approved, always }))
+    }
+    if (approved && always) setPermMode('allow')
+    setPendingApproval(null)
+  }, [])
+
+  const handleModelChange = useCallback(async (newModel, newProvider) => {
+    setChatModel(newModel)
+    if (newProvider) setChatProvider(newProvider)
+    setStatus(s => ({ ...s, model: newModel }))
+    try {
+      const res = await updateConfig({ model: newModel, provider: newProvider || undefined })
+      if (res.model) setChatModel(res.model)
+      if (res.provider) setChatProvider(res.provider)
+    } catch {}
+  }, [])
+
+  const handleSaveSettings = useCallback(async (nextMode, nextTemp) => {
+    setPermMode(nextMode)
+    setTemperature(nextTemp)
+    try {
+      await updateConfig({ mode: nextMode, temperature: nextTemp })
+    } catch {}
+  }, [])
 
   const newChat = useCallback(() => {
+    if (chatWsRef.current && chatWsRef.current.readyState === WebSocket.OPEN) {
+      chatWsRef.current.send(JSON.stringify({ type: 'reset' }))
+    } else {
+      resetChat().catch(() => {})
+    }
     setChatMessages([{ sender: 'assistant', text: 'New conversation started. How can I help?' }])
+    streamingTextRef.current = ''
+    activeToolsRef.current = []
     setStreamingText('')
+    setActiveTools([])
+    setPendingApproval(null)
     setIsStreaming(false)
   }, [])
+
+  const handleApplyCode = useCallback((codeText) => {
+    if (!currentFile) return
+    setEditorContent(codeText)
+    setOpenTabs(prev => prev.map(t =>
+      t.path === currentFile ? { ...t, dirty: true } : t
+    ))
+  }, [currentFile])
 
   // ===== KEYBOARD SHORTCUTS =====
   useEffect(() => {
@@ -249,6 +349,12 @@ export default function App() {
       if (e.ctrlKey && e.key === 's') {
         e.preventDefault()
         saveFile()
+        return
+      }
+      // Ctrl+L - Toggle right Agent Chat panel
+      if (e.ctrlKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault()
+        setRightPanelVisible(v => !v)
         return
       }
       // Ctrl+P - Quick Open
@@ -506,23 +612,213 @@ export default function App() {
           <ChatPanel
             messages={chatMessages}
             onSend={sendMessage}
+            onStop={stopChat}
             streamingText={streamingText}
+            activeTools={activeTools}
+            pendingApproval={pendingApproval}
+            onApprovalResponse={handleApprovalResponse}
             isStreaming={isStreaming}
             onNewChat={newChat}
             model={chatModel}
-            onModelChange={setChatModel}
+            provider={chatProvider}
+            availableModels={availableModels}
+            onModelChange={handleModelChange}
+            currentFile={currentFile}
           />
         )
+      case 'settings': {
+        const PROVIDER_DEFAULTS = {
+          auto:       { url: '', model: 'auto' },
+          ollama:     { url: 'http://localhost:11434/v1', model: 'qwen3:32b' },
+          lmstudio:   { url: 'http://localhost:1234/v1', model: 'local-model' },
+          vllm:       { url: 'http://localhost:8000/v1', model: 'auto' },
+          llamacpp:   { url: 'http://localhost:8080/v1', model: 'auto' },
+          hayula:     { url: 'http://localhost:3456/v1', model: 'BinSaqban/Averroes-Q-Instruct' },
+          anthropic:  { url: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-20250514' },
+          gemini:     { url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+          openai:     { url: 'https://api.openai.com/v1', model: 'gpt-4o' },
+          deepseek:   { url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+          mistral:    { url: 'https://api.mistral.ai/v1', model: 'mistral-large-latest' },
+          groq:       { url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+          openrouter: { url: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4' },
+          xai:        { url: 'https://api.x.ai/v1', model: 'grok-3' },
+          together:   { url: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+          fireworks:  { url: 'https://api.fireworks.ai/inference/v1', model: 'accounts/fireworks/models/deepseek-v3' },
+          dashscope:  { url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+          custom:     { url: baseUrl || 'http://localhost:11434/v1', model: chatModel || 'auto' },
+        }
+        return (
+          <div className="settings-panel">
+            <div className="sidebar-header">API &amp; MODEL SETTINGS</div>
+            <div className="settings-body">
+              <div className="settings-group">
+                <label className="settings-label">Active Connection</label>
+                <div className="settings-value">{chatProvider} / {chatModel}</div>
+              </div>
+
+              <div className="settings-group">
+                <label className="settings-label">Provider</label>
+                <select
+                  className="settings-select"
+                  value={chatProvider}
+                  onChange={e => {
+                    const p = e.target.value
+                    setChatProvider(p)
+                    const def = PROVIDER_DEFAULTS[p]
+                    if (def) {
+                      if (def.url) setBaseUrl(def.url)
+                      if (def.model) setChatModel(def.model)
+                    }
+                  }}
+                >
+                  <option value="auto">Auto-detect (Local First)</option>
+                  <optgroup label="Local LLMs">
+                    <option value="ollama">Ollama (Local :11434)</option>
+                    <option value="lmstudio">LM Studio (Local :1234)</option>
+                    <option value="vllm">vLLM (Local :8000)</option>
+                    <option value="llamacpp">llama.cpp (Local :8080)</option>
+                    <option value="hayula">Hayula Gateway (:3456)</option>
+                  </optgroup>
+                  <optgroup label="Cloud APIs">
+                    <option value="anthropic">Claude (Anthropic)</option>
+                    <option value="gemini">Gemini (Google)</option>
+                    <option value="openai">OpenAI (GPT-4o / o3)</option>
+                    <option value="deepseek">DeepSeek</option>
+                    <option value="mistral">Mistral / Codestral</option>
+                    <option value="groq">Groq (Fast Inference)</option>
+                    <option value="openrouter">OpenRouter (All Models)</option>
+                    <option value="xai">xAI (Grok)</option>
+                    <option value="together">Together AI</option>
+                    <option value="fireworks">Fireworks AI</option>
+                    <option value="dashscope">Qwen (DashScope)</option>
+                  </optgroup>
+                  <option value="custom">Custom OpenAI-Compatible</option>
+                </select>
+              </div>
+
+              <div className="settings-group">
+                <label className="settings-label">Base URL</label>
+                <input
+                  className="settings-select"
+                  value={baseUrl}
+                  onChange={e => setBaseUrl(e.target.value)}
+                  placeholder="http://localhost:11434/v1"
+                />
+              </div>
+
+              <div className="settings-group">
+                <label className="settings-label">Model Name</label>
+                <input
+                  className="settings-select"
+                  value={chatModel}
+                  onChange={e => setChatModel(e.target.value)}
+                  placeholder="qwen3:32b / gpt-4o / auto"
+                />
+              </div>
+
+              <div className="settings-group">
+                <label className="settings-label">API Key (optional for local)</label>
+                <input
+                  type="password"
+                  className="settings-select"
+                  value={apiKeyInput}
+                  onChange={e => setApiKeyInput(e.target.value)}
+                  placeholder="sk-... (leave blank if local)"
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn-approve-all"
+                  style={{ flex: 1, padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer', fontWeight: 600 }}
+                  onClick={async () => {
+                    setSettingsMsg('Connecting...')
+                    try {
+                      const res = await updateConfig({
+                        provider: chatProvider,
+                        model: chatModel,
+                        base_url: baseUrl,
+                        api_key: apiKeyInput || undefined,
+                        temperature,
+                        mode: permMode,
+                      })
+                      setChatProvider(res.provider)
+                      setChatModel(res.model)
+                      setStatus(s => ({ ...s, model: res.model }))
+                      const m = await fetchModels()
+                      setAvailableModels(m.models || [])
+                      setSettingsMsg(`✅ Connected: ${res.provider}/${res.model}`)
+                    } catch (err) {
+                      setSettingsMsg(`❌ ${err.message}`)
+                    }
+                  }}
+                >
+                  Save &amp; Connect
+                </button>
+                <button
+                  type="button"
+                  className="code-action-btn"
+                  onClick={async () => {
+                    try {
+                      const m = await fetchModels()
+                      setAvailableModels(m.models || [])
+                      setSettingsMsg(`Found ${(m.models || []).length} models`)
+                    } catch {}
+                  }}
+                  title="Refresh local & cloud models"
+                >
+                  ↺
+                </button>
+              </div>
+
+              {settingsMsg && <div style={{ fontSize: 11, color: '#94a3b8' }}>{settingsMsg}</div>}
+
+              <div className="settings-group">
+                <label className="settings-label">Permission Mode</label>
+                <select
+                  className="settings-select"
+                  value={permMode}
+                  onChange={e => handleSaveSettings(e.target.value, temperature)}
+                >
+                  <option value="ask">Ask before running commands</option>
+                  <option value="allow">Auto-allow all tools</option>
+                  <option value="deny">Read-only (deny writes/bash)</option>
+                </select>
+              </div>
+
+              <div className="settings-group">
+                <label className="settings-label">Temperature ({temperature})</label>
+                <input
+                  type="range"
+                  min="0"
+                  max="1.5"
+                  step="0.1"
+                  value={temperature}
+                  onChange={e => handleSaveSettings(permMode, parseFloat(e.target.value))}
+                />
+              </div>
+
+              <div className="settings-group">
+                <label className="settings-label">Uta OpenAI-Compatible API</label>
+                <code className="settings-code">http://{window.location.host}/v1</code>
+              </div>
+            </div>
+          </div>
+        )
+      }
       default:
         return null
     }
-  }, [activity, files, currentFile, openFile, handleShowDiff, chatMessages, sendMessage, streamingText, isStreaming, newChat, chatModel])
+  }, [activity, files, currentFile, openFile, handleShowDiff, chatMessages, sendMessage, stopChat, streamingText, activeTools, pendingApproval, handleApprovalResponse, isStreaming, newChat, chatModel, chatProvider, availableModels, handleModelChange, permMode, temperature, handleSaveSettings, baseUrl, apiKeyInput, settingsMsg])
 
   // ===== RESIZING =====
   const handleMouseMove = useCallback((e) => {
     if (!resizing) return
     if (resizing === 'sidebar') {
       setSidebarWidth(Math.max(180, Math.min(500, e.clientX - 48)))
+    } else if (resizing === 'right') {
+      setRightPanelWidth(Math.max(260, Math.min(600, window.innerWidth - e.clientX)))
     } else if (resizing === 'bottom') {
       setBottomPanelHeight(Math.max(100, Math.min(500, window.innerHeight - e.clientY)))
     }
@@ -534,7 +830,7 @@ export default function App() {
     if (resizing) {
       document.addEventListener('mousemove', handleMouseMove)
       document.addEventListener('mouseup', handleMouseUp)
-      document.body.style.cursor = resizing === 'sidebar' ? 'ew-resize' : 'ns-resize'
+      document.body.style.cursor = (resizing === 'sidebar' || resizing === 'right') ? 'ew-resize' : 'ns-resize'
       document.body.style.userSelect = 'none'
       return () => {
         document.removeEventListener('mousemove', handleMouseMove)
@@ -544,6 +840,15 @@ export default function App() {
       }
     }
   }, [resizing, handleMouseMove, handleMouseUp])
+
+  const handleActivityChange = useCallback((nextAct) => {
+    if (nextAct === 'chat') {
+      setRightPanelVisible(v => !v)
+      return
+    }
+    setActivity(nextAct)
+    setSidebarVisible(true)
+  }, [])
 
   // ===== RENDER =====
   const currentLang = currentFile ? getLang(currentFile) : 'plaintext'
@@ -567,26 +872,28 @@ export default function App() {
         onAction={(actionId, text) => handleCodeAction(actionId, text)}
       />
 
-      {/* Activity Bar */}
-      <ActivityBar active={activity} onActivityChange={setActivity} />
+      {/* Workspace Row */}
+      <div className="workspace-row">
+        {/* Activity Bar */}
+        <ActivityBar active={activity} onActivityChange={handleActivityChange} />
 
-      {/* Sidebar */}
-      {sidebarVisible && (
-        <div className="sidebar" style={{ width: sidebarWidth }}>
-          {sidebarContent}
-        </div>
-      )}
+        {/* Sidebar */}
+        {sidebarVisible && (
+          <div className="sidebar" style={{ width: sidebarWidth }}>
+            {sidebarContent}
+          </div>
+        )}
 
-      {/* Sidebar resize handle */}
-      {sidebarVisible && (
-        <div
-          className="resize-handle resize-handle-h"
-          onMouseDown={() => setResizing('sidebar')}
-        />
-      )}
+        {/* Sidebar resize handle */}
+        {sidebarVisible && (
+          <div
+            className="resize-handle resize-handle-h"
+            onMouseDown={() => setResizing('sidebar')}
+          />
+        )}
 
-      {/* Main Area */}
-      <div className="main-area">
+        {/* Main Area */}
+        <div className="main-area">
         {/* Tab Bar */}
         <TabBar
           tabs={openTabs}
@@ -682,6 +989,37 @@ export default function App() {
         </div>
       </div>
 
+        {/* Right Agent Panel resize handle & panel */}
+        {rightPanelVisible && (
+          <>
+            <div
+              className="resize-handle resize-handle-h"
+              onMouseDown={() => setResizing('right')}
+            />
+            <div className="right-panel" style={{ width: rightPanelWidth }}>
+              <ChatPanel
+                messages={chatMessages}
+                onSend={sendMessage}
+                onStop={stopChat}
+                streamingText={streamingText}
+                activeTools={activeTools}
+                pendingApproval={pendingApproval}
+                onApprovalResponse={handleApprovalResponse}
+                isStreaming={isStreaming}
+                onNewChat={newChat}
+                model={chatModel}
+                provider={chatProvider}
+                availableModels={availableModels}
+                onModelChange={handleModelChange}
+                currentFile={currentFile}
+                onApplyCode={handleApplyCode}
+                onClose={() => setRightPanelVisible(false)}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
       {/* Status Bar */}
       <StatusBar
         status={status}
@@ -695,6 +1033,7 @@ export default function App() {
             .then(() => fetchGitStatus().then(d => setCurrentBranch(d.branch || 'main')))
             .catch(() => {})
         }}
+        onModelClick={() => { setActivity('settings'); setSidebarVisible(true) }}
         connectionStatus={status.ws}
       />
     </div>

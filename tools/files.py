@@ -11,9 +11,16 @@ class FileHistory:
         self.cwd = cwd
         self.enabled = cfg.get("file_history", True)
         self.max_snapshots = cfg.get("file_history_max", 50)
-        self._history_dir = Path.home() / ".uta" / "file_history"
+        try:
+            from config import UTA_DIR
+            self._history_dir = UTA_DIR / "file_history"
+        except Exception:
+            self._history_dir = Path.home() / ".uta" / "file_history"
         if self.enabled:
-            self._history_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                self._history_dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                self.enabled = False
 
     def snapshot(self, path: Path):
         """Save a snapshot of a file before modification."""

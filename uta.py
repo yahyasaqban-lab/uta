@@ -335,7 +335,11 @@ def main():
     p.add_argument("--quiet", "-q", action="store_true", help="Minimal output")
     p.add_argument("--version", "-V", action="store_true", help="Show version")
     p.add_argument("--model", help="Override model")
-    p.add_argument("--provider", help="Override provider")
+    p.add_argument("--provider", help="Override provider (ollama, lmstudio, anthropic, gemini, openai, deepseek, mistral, groq, etc.)")
+    p.add_argument("--api-key", help="API key for cloud/custom provider")
+    p.add_argument("--base-url", help="Custom OpenAI-compatible base URL")
+    p.add_argument("--models", action="store_true", help="List available local & cloud models")
+    p.add_argument("--setup", action="store_true", help="Interactive CLI setup for provider, model, and API key")
 
     # Daemon commands
     p.add_argument("--daemon", "-d", action="store_true", help="Start background daemon")
@@ -375,9 +379,10 @@ def main():
     p.add_argument("--diff", nargs=2, metavar=("FILE_A", "FILE_B"), help="Show side-by-side diff")
     p.add_argument("--magic-doc-scan", help="Scan directory for MAGIC DOC files", metavar="DIR")
 
-    # Web GUI / API
+    # Web GUI / API / MCP
     p.add_argument("--web", action="store_true", help="Start API server + Web GUI (http://localhost:3000)")
     p.add_argument("--api", action="store_true", help="Start API server only (http://localhost:8765)")
+    p.add_argument("--mcp", action="store_true", help="Run as stdio MCP server for external AI agents")
 
     a = p.parse_args()
 
@@ -388,6 +393,11 @@ def main():
     mode = a.mode or os.environ.get("UTA_MODE", "ask")
     if a.quiet or a.interactive:
         mode = "allow"
+
+    if a.mcp:
+        from mcp_server import serve_mcp
+        serve_mcp(cwd, mode=mode)
+        return
 
     # ── Daemon Commands ──
 
@@ -674,6 +684,49 @@ def main():
         cfg.set("model", a.model)
     if a.provider:
         cfg.set("provider", a.provider)
+    if a.base_url:
+        cfg.set("base_url", a.base_url)
+    if a.api_key:
+        cfg.set("api_key", a.api_key)
+
+    if a.models:
+        models = cfg.list_available_models()
+        print("📋 Available Models:")
+        if not models:
+            print("  (none detected — start Ollama/LM Studio or run `uta --setup`)")
+        for m in models:
+            tag = "local" if m.get("local") else "cloud"
+            print(f"  • {m['provider']}/{m['id']} [{tag}]")
+        return
+
+    if a.setup:
+        from config import KNOWN_PROVIDERS
+        provs = ["ollama", "lmstudio", "vllm", "llamacpp", "hayula",
+                 "anthropic", "gemini", "openai", "deepseek", "mistral", "groq", "openrouter", "xai"]
+        print("\n🔧 Uta CLI Setup — Select Provider:")
+        for idx, p_name in enumerate(provs, 1):
+            info = KNOWN_PROVIDERS.get(p_name, {})
+            def_m = info.get("default_model", "auto")
+            print(f"  {idx:2d}. {p_name:<12} ({def_m})")
+        choice = input("\nChoose number or name: ").strip()
+        if choice.isdigit() and 1 <= int(choice) <= len(provs):
+            chosen = provs[int(choice) - 1]
+        elif choice in KNOWN_PROVIDERS:
+            chosen = choice
+        else:
+            print("Cancelled."); return
+        cfg.set("provider", chosen)
+        info = KNOWN_PROVIDERS.get(chosen, {})
+        def_model = info.get("default_model", "auto")
+        m_in = input(f"Model [{def_model}]: ").strip() or def_model
+        cfg.set("model", m_in)
+        if info.get("key_env"):
+            k_in = input(f"API Key ({info['key_env']}): ").strip()
+            if k_in:
+                cfg.set("api_key", k_in)
+        saved_path = cfg.save_global()
+        print(f"✅ Saved {chosen}/{m_in} to {saved_path}")
+        return
 
     if a.task:
         from core import Agent

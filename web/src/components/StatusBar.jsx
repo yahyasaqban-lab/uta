@@ -8,6 +8,7 @@ export default function StatusBar({
   branch,
   onBranchClick,
   onPull,
+  onModelClick,
   connectionStatus,
 }) {
   return (
@@ -20,7 +21,13 @@ export default function StatusBar({
         ↓ Pull
       </span>
       <span className="status-sep">|</span>
-      <span className="status-item">🤖 {status.model || 'deepseek-chat'}</span>
+      <span
+        className="status-item status-clickable"
+        onClick={onModelClick}
+        title="Click to configure model & settings"
+      >
+        🤖 {status.model || 'auto'}
+      </span>
       <span className="status-sep">|</span>
       <span className="status-item" style={{
         color: connectionStatus === 'connected' ? 'var(--accent-green)' : 'var(--accent-red)',

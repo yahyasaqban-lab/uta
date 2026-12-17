@@ -58,70 +58,142 @@
 </head>
 <body>
   <div class="header">
-    🐉 <span>Uta</span> AI Coding Assistant
+    🐉 <span>Uta</span> Agent
+    <select id="modelSelect" style="margin-left:auto;background:var(--overlay);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:3px 6px;font-size:11px;max-width:150px;"></select>
+    <button id="resetBtn" style="padding:3px 8px;font-size:11px;" title="New Chat">↺</button>
   </div>
   <div class="context-info" id="context">No context loaded</div>
   <div class="chat-area" id="chat">
     <div class="msg">
       <div class="msg-label" style="color: var(--blue)">🤖 Uta</div>
-      <div class="msg-text">Hello! I can help with code on this page.</div>
+      <div class="msg-text">Connected to Uta Agent. Ask about code on this page or your workspace.</div>
     </div>
   </div>
   <div class="input-area">
-    <input id="input" placeholder="Ask about code..." />
+    <input id="input" placeholder="Ask Uta Agent..." />
     <button id="send">Send</button>
   </div>
   <script>
     const API = 'http://localhost:8765/api'
+    const WS_URL = 'ws://localhost:8765/ws/chat-enhanced'
     const chat = document.getElementById('chat')
     const input = document.getElementById('input')
+    const sendBtn = document.getElementById('send')
+    const modelSelect = document.getElementById('modelSelect')
     const contextEl = document.getElementById('context')
+    let pageContext = null, ws = null, streamingEl = null, streamingText = '', isStreaming = false
 
-    // Get page context
     chrome.runtime.sendMessage({ type: 'PAGE_CONTEXT' }, (resp) => {
-      if (resp?.context?.file) {
-        contextEl.textContent = `📄 ${resp.context.file}`
-      } else if (resp?.context?.question) {
-        contextEl.textContent = `❓ ${resp.context.question}`
-      }
+      pageContext = resp?.context || null
+      if (resp?.context?.file) contextEl.textContent = `📄 ${resp.context.file}`
+      else if (resp?.context?.question) contextEl.textContent = `❓ ${resp.context.question}`
     })
 
-    async function sendMessage(text) {
+    async function loadModels() {
+      try {
+        const r = await fetch(API + '/models')
+        const d = await r.json()
+        modelSelect.innerHTML = ''
+        const cur = d.current || {}
+        if (cur.model) {
+          const o = document.createElement('option')
+          o.value = (cur.provider || '') + '::' + cur.model
+          o.textContent = (cur.provider ? cur.provider + '/' : '') + cur.model
+          modelSelect.appendChild(o)
+        }
+        ;(d.models || []).forEach(m => {
+          const val = m.provider + '::' + m.id
+          if ([...modelSelect.options].some(x => x.value === val)) return
+          const o = document.createElement('option')
+          o.value = val
+          o.textContent = m.provider + '/' + m.id
+          modelSelect.appendChild(o)
+        })
+      } catch {}
+    }
+
+    function connectWs() {
+      ws = new WebSocket(WS_URL)
+      ws.onmessage = (e) => {
+        const d = JSON.parse(e.data)
+        if (d.type === 'stream' || d.type === 'token') {
+          if (!streamingEl) {
+            const msgDiv = document.createElement('div')
+            msgDiv.className = 'msg'
+            msgDiv.innerHTML = '<div class="msg-label" style="color: var(--blue)">🤖 Uta</div><div class="msg-text"></div>'
+            chat.appendChild(msgDiv)
+            streamingEl = msgDiv.querySelector('.msg-text')
+          }
+          streamingText += (d.content || '')
+          streamingEl.textContent = streamingText
+          chat.scrollTop = chat.scrollHeight
+        } else if (d.type === 'tool_start') {
+          const t = document.createElement('div')
+          t.id = 'tool-' + d.id
+          t.style.cssText = 'font-size:11px;color:#94e2d5;background:#11111b;padding:4px 8px;border-radius:4px;margin:4px 0;'
+          t.textContent = `⏳ ${d.name}(${d.args || ''})`
+          chat.appendChild(t)
+          chat.scrollTop = chat.scrollHeight
+        } else if (d.type === 'tool_result') {
+          const t = document.getElementById('tool-' + d.id)
+          if (t) t.textContent = `✅ ${d.name}: ${(d.result || '').slice(0, 120)}`
+        } else if (d.type === 'approval_required') {
+          const box = document.createElement('div')
+          box.style.cssText = 'border:1px solid #f9e2af;background:rgba(249,226,175,0.1);padding:8px;border-radius:6px;margin:6px 0;font-size:11px;'
+          box.innerHTML = `<div><strong>⚠️ Allow ${escapeHtml(d.level)}:</strong> ${escapeHtml(d.command)}</div>`
+          const allow = document.createElement('button')
+          allow.textContent = 'Allow'; allow.style.cssText = 'margin-top:6px;margin-right:6px;padding:3px 8px;font-size:11px;'
+          allow.onclick = () => { ws.send(JSON.stringify({type:'approval_response', id:d.id, approved:true})); box.remove() }
+          const deny = document.createElement('button')
+          deny.textContent = 'Deny'; deny.style.cssText = 'margin-top:6px;padding:3px 8px;font-size:11px;background:#f38ba8;'
+          deny.onclick = () => { ws.send(JSON.stringify({type:'approval_response', id:d.id, approved:false})); box.remove() }
+          box.append(allow, deny)
+          chat.appendChild(box)
+        } else if (d.type === 'done' || d.type === 'error') {
+          setStreaming(false)
+          if (!streamingEl) {
+            const msgDiv = document.createElement('div')
+            msgDiv.className = 'msg'
+            msgDiv.innerHTML = '<div class="msg-label" style="color: var(--blue)">🤖 Uta</div><div class="msg-text"></div>'
+            chat.appendChild(msgDiv)
+            streamingEl = msgDiv.querySelector('.msg-text')
+          }
+          streamingEl.textContent = d.content || d.message || streamingText || '(done)'
+          streamingEl = null; streamingText = ''
+          chat.scrollTop = chat.scrollHeight
+        }
+      }
+      ws.onclose = () => setTimeout(connectWs, 2000)
+    }
+
+    function setStreaming(val) {
+      isStreaming = val
+      sendBtn.textContent = val ? 'Stop' : 'Send'
+      sendBtn.style.background = val ? '#f38ba8' : 'var(--blue)'
+    }
+
+    function sendMessage(text) {
+      if (isStreaming) { ws?.send(JSON.stringify({ type: 'stop' })); return }
+      if (!text.trim() || !ws || ws.readyState !== 1) return
       const msgDiv = document.createElement('div')
       msgDiv.className = 'msg'
       msgDiv.innerHTML = `<div class="msg-label" style="color: var(--green)">👤 You</div><div class="msg-text">${escapeHtml(text)}</div>`
       chat.appendChild(msgDiv)
-
-      try {
-        const res = await fetch(API + '/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text }),
-        })
-        const data = await res.json()
-        const respDiv = document.createElement('div')
-        respDiv.className = 'msg'
-        respDiv.innerHTML = `<div class="msg-label" style="color: var(--blue)">🤖 Uta</div><div class="msg-text">${escapeHtml(data.response || 'No response')}</div>`
-        chat.appendChild(respDiv)
-      } catch (e) {
-        const errDiv = document.createElement('div')
-        errDiv.className = 'msg'
-        errDiv.innerHTML = `<div class="msg-label" style="color: #f38ba8">⚠ Error</div><div class="msg-text">Make sure Uta server is running on port 8765.</div>`
-        chat.appendChild(errDiv)
-      }
+      setStreaming(true); streamingEl = null; streamingText = ''
+      const ctxPrefix = pageContext?.file ? `[Page: ${pageContext.file}]\n` : ''
+      const [provider, model] = (modelSelect.value || '').split('::')
+      ws.send(JSON.stringify({ type: 'chat', message: ctxPrefix + text, model: model || undefined, provider: provider || undefined }))
       chat.scrollTop = chat.scrollHeight
     }
 
-    document.getElementById('send').onclick = () => {
-      if (input.value.trim()) { sendMessage(input.value); input.value = '' }
+    document.getElementById('resetBtn').onclick = () => {
+      ws?.send(JSON.stringify({ type: 'reset' }))
+      chat.innerHTML = '<div class="msg"><div class="msg-label" style="color: var(--blue)">🤖 Uta</div><div class="msg-text">New conversation started.</div></div>'
     }
-    input.onkeydown = (e) => {
-      if (e.key === 'Enter') { sendMessage(input.value); input.value = '' }
-    }
-
-    function escapeHtml(text) {
-      return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-    }
+    sendBtn.onclick = () => { if (isStreaming) sendMessage(''); else if (input.value.trim()) { sendMessage(input.value); input.value = '' } }
+    input.onkeydown = (e) => { if (e.key === 'Enter' && input.value.trim()) { sendMessage(input.value); input.value = '' } }
+    function escapeHtml(text) { return String(text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+    loadModels(); connectWs()
   </script>
 </body>
 </html>

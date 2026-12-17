@@ -4,7 +4,7 @@ import sys, os, re, json
 from pathlib import Path
 
 # ── Setup ──
-uta_dir = str(Path.home() / ".openclaw" / "workspace" / "uta")
+uta_dir = str(Path(__file__).resolve().parent)
 sys.path.insert(0, uta_dir)
 os.chdir(uta_dir)
 
@@ -162,13 +162,40 @@ if mcp_plugin.exists():
     check(len(commands) == 4, f"MCP plugin — {len(commands)} commands")
 print()
 
+# 16. Agent-friendly tools & OpenAI schemas
+try:
+    from config import Config
+    from core import Permission, Agent
+    from tools import ToolRegistry
+
+    cfg_test = Config(Path(uta_dir))
+    perm_cb = Permission(on_approve=lambda cmd, lvl: True)
+    check(perm_cb.check("bash: echo hi", "dangerous") is True, "Permission callback approves non-interactively")
+
+    reg = ToolRegistry(Path(uta_dir), perm_cb, cfg_test)
+    tmap = reg.get_tool_map()
+    check("bash" in tmap, "ToolRegistry — bash tool registered")
+    bash_out = reg.bash("echo uta_ok")
+    check("uta_ok" in bash_out, "ToolRegistry — bash executes in workspace")
+
+    schemas = reg.get_openai_tools()
+    check(isinstance(schemas, list) and any(s["function"]["name"] == "bash" for s in schemas),
+          f"ToolRegistry — generated {len(schemas)} OpenAI tool schemas")
+
+    # Test <tool_call> XML extraction for local models
+    ag = Agent(Path(uta_dir), mode="allow", cfg=cfg_test)
+    xml_calls = ag._extract_xml_tool_calls('<tool_call>{"name": "read", "arguments": {"p": "README.md"}}</tool_call>')
+    check(len(xml_calls) == 1 and xml_calls[0][0] == "read", "Agent — parses <tool_call> JSON for local models")
+except Exception as e:
+    check(False, f"Agent-friendly checks failed: {e}")
+print()
+
 # ── Summary ──
 print("=" * 50)
-total = 20  # approximate number of check() calls
 if errors == 0:
-    print(f"  🎉 ALL {total} TESTS PASSED")
+    print("  🎉 ALL TESTS PASSED")
 else:
-    print(f"  ⚠️ {errors}/{total} TESTS FAILED")
+    print(f"  ⚠️ {errors} TESTS FAILED")
 print("=" * 50)
 
 sys.exit(0 if errors == 0 else 1)

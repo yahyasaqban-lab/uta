@@ -2,11 +2,16 @@
 Supports any OpenAI-compatible API with local-first auto-detection.
 """
 
-import json, os, subprocess
+import json, os, subprocess, tempfile
 from pathlib import Path
 
-UTA_DIR = Path.home() / ".uta"
-UTA_DIR.mkdir(exist_ok=True)
+_default_uta_dir = Path(os.environ.get("UTA_HOME", str(Path.home() / ".uta")))
+try:
+    _default_uta_dir.mkdir(parents=True, exist_ok=True)
+    UTA_DIR = _default_uta_dir
+except OSError:
+    UTA_DIR = Path(tempfile.gettempdir()) / "uta"
+    UTA_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SETTINGS = {
     "model": "auto",           # 'auto' = detect best local model
@@ -32,10 +37,20 @@ KNOWN_PROVIDERS = {
     "hayula_monitor":{"base_url": "http://localhost:9090/api",        "key": None, "type": "monitor"},
     "hayula_engine":{"base_url": "http://localhost:9801/v1",          "key": None, "type": "openai"},
     "ollama":     {"base_url": "http://localhost:11434/v1",            "key": None, "type": "openai"},
-    "deepseek":   {"base_url": "https://api.deepseek.com/v1",          "key_env": "DEEPSEEK_API_KEY", "type": "openai"},
-    "openrouter": {"base_url": "https://openrouter.ai/api/v1",        "key_env": "OPENROUTER_API_KEY", "type": "openai"},
-    "openai":     {"base_url": "https://api.openai.com/v1",           "key_env": "OPENAI_API_KEY", "type": "openai"},
-    "groq":       {"base_url": "https://api.groq.com/openai/v1",      "key_env": "GROQ_API_KEY", "type": "openai"},
+    "lmstudio":   {"base_url": "http://localhost:1234/v1",             "key": None, "type": "openai"},
+    "vllm":       {"base_url": "http://localhost:8000/v1",             "key": None, "type": "openai"},
+    "llamacpp":   {"base_url": "http://localhost:8080/v1",             "key": None, "type": "openai"},
+    "anthropic":  {"base_url": "https://api.anthropic.com/v1",         "key_env": "ANTHROPIC_API_KEY",  "default_model": "claude-sonnet-4-20250514", "type": "openai"},
+    "gemini":     {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "key_env": "GEMINI_API_KEY", "default_model": "gemini-2.5-flash", "type": "openai"},
+    "openai":     {"base_url": "https://api.openai.com/v1",            "key_env": "OPENAI_API_KEY",     "default_model": "gpt-4o", "type": "openai"},
+    "deepseek":   {"base_url": "https://api.deepseek.com/v1",          "key_env": "DEEPSEEK_API_KEY",   "default_model": "deepseek-chat", "type": "openai"},
+    "mistral":    {"base_url": "https://api.mistral.ai/v1",            "key_env": "MISTRAL_API_KEY",    "default_model": "mistral-large-latest", "type": "openai"},
+    "groq":       {"base_url": "https://api.groq.com/openai/v1",       "key_env": "GROQ_API_KEY",       "default_model": "llama-3.3-70b-versatile", "type": "openai"},
+    "openrouter": {"base_url": "https://openrouter.ai/api/v1",         "key_env": "OPENROUTER_API_KEY", "default_model": "anthropic/claude-sonnet-4", "type": "openai"},
+    "xai":        {"base_url": "https://api.x.ai/v1",                "key_env": "XAI_API_KEY",        "default_model": "grok-3", "type": "openai"},
+    "together":   {"base_url": "https://api.together.xyz/v1",          "key_env": "TOGETHER_API_KEY",   "default_model": "meta-llama/Llama-3.3-70B-Instruct-Turbo", "type": "openai"},
+    "fireworks":  {"base_url": "https://api.fireworks.ai/inference/v1","key_env": "FIREWORKS_API_KEY",  "default_model": "accounts/fireworks/models/deepseek-v3", "type": "openai"},
+    "dashscope":  {"base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "key_env": "DASHSCOPE_API_KEY", "default_model": "qwen-plus", "type": "openai"},
 }
 
 
@@ -121,10 +136,16 @@ class Config:
         if self._check_endpoint("http://localhost:11434/api/tags"):
             available.append(("ollama", KNOWN_PROVIDERS["ollama"]))
 
-        # 7. Check env vars for cloud providers
+        # 7. Check LM Studio (:1234), vLLM (:8000), llama.cpp (:8080)
+        for local_name in ("lmstudio", "vllm", "llamacpp"):
+            info = KNOWN_PROVIDERS[local_name]
+            if self._check_endpoint(f"{info['base_url']}/models"):
+                available.append((local_name, info))
+
+        # 8. Check env vars for cloud providers
         for name, info in KNOWN_PROVIDERS.items():
             if name in ("hayula", "hayula_saif", "hayula_connect", "hayula_guard",
-                        "hayula_monitor", "hayula_engine", "ollama"):
+                        "hayula_monitor", "hayula_engine", "ollama", "lmstudio", "vllm", "llamacpp"):
                 continue  # already checked above
             key_env = info.get("key_env")
             if key_env and os.environ.get(key_env):
@@ -166,6 +187,11 @@ class Config:
                         return k
                 return None
 
+        # Explicit api_key in settings
+        explicit_key = self.settings.get("api_key")
+        if explicit_key:
+            return explicit_key
+
         # Check known providers
         known = KNOWN_PROVIDERS.get(provider)
         if known:
@@ -174,8 +200,12 @@ class Config:
                 k = os.environ.get(key_env)
                 if k:
                     return k
-            # Providers with no key needed (hayula, ollama)
+                return None
+            # Local providers with no key needed (hayula, ollama, lmstudio, vllm, llamacpp)
             return "no-key"
+
+        if provider == "custom":
+            return explicit_key or "no-key"
 
         # Check custom providers from .utarc
         custom = self._custom_providers.get(provider, {})
@@ -196,15 +226,15 @@ class Config:
         """Return base URL for the current provider."""
         provider = self.settings.get("provider", "auto")
 
-        # If auto-detect was triggered, provider is set now
-        known = KNOWN_PROVIDERS.get(provider)
-        if known:
-            return known["base_url"]
-
-        # Check project config for custom base_url
+        # Explicit base_url override
         base_url = self.settings.get("base_url")
         if base_url:
             return base_url
+
+        # Known provider URL
+        known = KNOWN_PROVIDERS.get(provider)
+        if known:
+            return known["base_url"]
 
         # Check custom providers
         custom = self._custom_providers.get(provider, {})
@@ -220,7 +250,12 @@ class Config:
             return model
 
         provider = self.settings.get("provider", "auto")
-        
+
+        # Return cloud provider default model if configured
+        known = KNOWN_PROVIDERS.get(provider, {})
+        if known.get("default_model"):
+            return known["default_model"]
+
         # Check custom provider for model list
         custom = self._custom_providers.get(provider, {})
         models = custom.get("models", [])
@@ -242,3 +277,59 @@ class Config:
             pass
 
         return "BinSaqban/Averroes-Q-Instruct"  # default Hayula model
+
+    def list_available_models(self) -> list[dict]:
+        """Discover live local models (Ollama, LM Studio, vLLM, Hayula, llama.cpp) and cloud models."""
+        import urllib.request
+
+        discovered: list[dict] = []
+        seen: set[tuple[str, str]] = set()
+
+        def add_model(provider: str, model_id: str, local: bool = True):
+            key = (provider, model_id)
+            if key not in seen and model_id:
+                seen.add(key)
+                discovered.append({"provider": provider, "id": model_id, "local": local})
+
+        # 1. Ollama (/api/tags)
+        try:
+            with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=1.5) as r:
+                data = json.loads(r.read())
+                for m in data.get("models", []):
+                    add_model("ollama", m.get("name", ""), local=True)
+        except Exception:
+            pass
+
+        # 2. OpenAI-compatible local servers (/v1/models)
+        for prov in ("hayula", "lmstudio", "vllm", "llamacpp"):
+            base = KNOWN_PROVIDERS[prov]["base_url"].rstrip("/")
+            try:
+                with urllib.request.urlopen(f"{base}/models", timeout=1.5) as r:
+                    data = json.loads(r.read())
+                    for m in data.get("data", []):
+                        add_model(prov, m.get("id", ""), local=True)
+            except Exception:
+                pass
+
+        # 3. Cloud providers (always include active provider or any with env key set)
+        cloud_defaults = {
+            "anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-3-5-haiku-latest"],
+            "gemini": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+            "openai": ["gpt-4o", "gpt-4o-mini", "o3-mini"],
+            "deepseek": ["deepseek-chat", "deepseek-reasoner"],
+            "mistral": ["mistral-large-latest", "codestral-latest", "mistral-small-latest"],
+            "groq": ["llama-3.3-70b-versatile", "qwen-qwq-32b"],
+            "openrouter": ["anthropic/claude-sonnet-4", "google/gemini-2.5-pro", "deepseek/deepseek-chat-v3"],
+            "xai": ["grok-3", "grok-3-mini"],
+            "together": ["meta-llama/Llama-3.3-70B-Instruct-Turbo", "Qwen/Qwen2.5-Coder-32B-Instruct"],
+            "fireworks": ["accounts/fireworks/models/deepseek-v3"],
+            "dashscope": ["qwen-plus", "qwen-coder-plus"],
+        }
+        active_prov = self.settings.get("provider", "auto")
+        for prov, models in cloud_defaults.items():
+            key_env = KNOWN_PROVIDERS.get(prov, {}).get("key_env")
+            if prov == active_prov or (key_env and os.environ.get(key_env)):
+                for m in models:
+                    add_model(prov, m, local=False)
+
+        return discovered

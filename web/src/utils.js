@@ -143,3 +143,22 @@ export async function aiCodeAction(context) {
 export async function fetchConfig() {
   return apiFetch('/api/config')
 }
+
+export async function updateConfig(payload) {
+  return apiFetch('/api/config', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchModels() {
+  return apiFetch('/api/models')
+}
+
+export async function resetChat() {
+  return apiFetch('/api/chat/reset', { method: 'POST' })
+}
+
+export async function fetchTools() {
+  return apiFetch('/api/tools')
+}

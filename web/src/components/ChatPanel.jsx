@@ -2,7 +2,49 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
-export default function ChatPanel({ messages, onSend, streamingText, isStreaming, onNewChat, model, onModelChange }) {
+function ToolCallCard({ tool }) {
+  const [open, setOpen] = useState(false)
+  const isDone = tool.status === 'done'
+  return (
+    <div className="tool-card">
+      <button
+        type="button"
+        className="tool-card-header"
+        onClick={() => setOpen(o => !o)}
+      >
+        <span className="tool-card-icon">{isDone ? '✅' : '⏳'}</span>
+        <span className="tool-card-name">{tool.name}</span>
+        {tool.args && <span className="tool-card-args">{tool.args}</span>}
+        <span className="tool-card-chevron">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && (
+        <div className="tool-card-body">
+          {tool.args && <pre className="tool-card-pre">Args: {tool.args}</pre>}
+          {tool.result && <pre className="tool-card-pre">{tool.result}</pre>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function ChatPanel({
+  messages,
+  onSend,
+  onStop,
+  streamingText,
+  activeTools = [],
+  pendingApproval = null,
+  onApprovalResponse,
+  isStreaming,
+  onNewChat,
+  model,
+  provider,
+  availableModels = [],
+  onModelChange,
+  currentFile = null,
+  onApplyCode = null,
+  onClose = null,
+}) {
   const [input, setInput] = useState('')
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
@@ -13,85 +55,253 @@ export default function ChatPanel({ messages, onSend, streamingText, isStreaming
 
   useEffect(() => {
     scrollToBottom()
-  }, [messages, streamingText, scrollToBottom])
+  }, [messages, streamingText, activeTools, pendingApproval, scrollToBottom])
 
   const handleSubmit = (e) => {
-    e.preventDefault()
+    if (e) e.preventDefault()
     if (input.trim() && !isStreaming) {
       onSend(input)
       setInput('')
+      if (inputRef.current) {
+        inputRef.current.style.height = 'auto'
+      }
     }
   }
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
-      handleSubmit(e)
+      e.preventDefault()
+      handleSubmit()
+    }
+  }
+
+  const handleInputChange = (e) => {
+    setInput(e.target.value)
+    e.target.style.height = 'auto'
+    e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`
+  }
+
+  const attachCurrentFile = () => {
+    if (!currentFile) return
+    setInput(prev => (prev ? `${prev} @${currentFile} ` : `Inspect @${currentFile}: `))
+    inputRef.current?.focus()
+  }
+
+  const localModels = availableModels.filter(m => m.local)
+  const cloudModels = availableModels.filter(m => !m.local)
+  const currentValue = provider && model ? `${provider}::${model}` : model
+
+  const handleSelectChange = (e) => {
+    const val = e.target.value
+    if (val.includes('::')) {
+      const [prov, mod] = val.split('::')
+      onModelChange(mod, prov)
+    } else {
+      onModelChange(val, null)
     }
   }
 
   return (
     <div className="chat-panel">
       <div className="chat-header">
-        <span>🤖 AI Chat</span>
+        <span>🤖 Uta Agent</span>
         <div className="chat-header-right">
           <select
             className="chat-model-select"
-            value={model}
-            onChange={e => onModelChange(e.target.value)}
+            value={currentValue}
+            onChange={handleSelectChange}
+            title="Select Local or Cloud Model"
           >
-            <option value="deepseek-chat">DeepSeek Chat</option>
-            <option value="deepseek-coder">DeepSeek Coder</option>
-            <option value="gpt-4o">GPT-4o</option>
-            <option value="claude-3.5">Claude 3.5</option>
+            {!availableModels.some(m => `${m.provider}::${m.id}` === currentValue || m.id === model) && (
+              <option value={currentValue}>
+                {provider ? `${provider}/${model}` : model}
+              </option>
+            )}
+            {localModels.length > 0 && (
+              <optgroup label="Local Models">
+                {localModels.map(m => (
+                  <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
+                    {m.provider}/{m.id}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {cloudModels.length > 0 && (
+              <optgroup label="Cloud Models">
+                {cloudModels.map(m => (
+                  <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
+                    {m.provider}/{m.id}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
           <button className="chat-new-btn" onClick={onNewChat} title="New Chat">
-            ✕
+            ↺
           </button>
+          {onClose && (
+            <button className="chat-new-btn" onClick={onClose} title="Hide Agent Panel (Ctrl+L)">
+              ✕
+            </button>
+          )}
         </div>
       </div>
+
       <div className="chat-messages">
         {messages.map((msg, i) => (
           <div key={i} className={`chat-message chat-message-${msg.sender}`}>
             <div className="chat-message-sender">
               {msg.sender === 'assistant' ? '🤖 Uta' : '👤 You'}
             </div>
+            {msg.tools && msg.tools.length > 0 && (
+              <div className="tool-cards-list">
+                {msg.tools.map((t, idx) => (
+                  <ToolCallCard key={t.id || idx} tool={t} />
+                ))}
+              </div>
+            )}
             <div className="chat-message-content markdown-body">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  code({ inline, className, children, ...props }) {
+                    const codeText = String(children).replace(/\n$/, '')
+                    if (inline) {
+                      return <code className={className} {...props}>{children}</code>
+                    }
+                    return (
+                      <div className="code-block-wrap">
+                        <div className="code-block-actions">
+                          <button
+                            type="button"
+                            className="code-action-btn"
+                            onClick={() => navigator.clipboard?.writeText(codeText)}
+                          >
+                            Copy
+                          </button>
+                          {onApplyCode && currentFile && (
+                            <button
+                              type="button"
+                              className="code-action-btn code-apply-btn"
+                              onClick={() => onApplyCode(codeText)}
+                              title={`Preview & apply to ${currentFile.split('/').pop()}`}
+                            >
+                              Apply
+                            </button>
+                          )}
+                        </div>
+                        <pre><code className={className} {...props}>{children}</code></pre>
+                      </div>
+                    )
+                  }
+                }}
+              >
                 {msg.text}
               </ReactMarkdown>
             </div>
           </div>
         ))}
-        {isStreaming && streamingText && (
+
+        {isStreaming && (activeTools.length > 0 || streamingText) && (
           <div className="chat-message chat-message-assistant">
             <div className="chat-message-sender">🤖 Uta</div>
-            <div className="chat-message-content markdown-body streaming">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {streamingText}
-              </ReactMarkdown>
+            {activeTools.length > 0 && (
+              <div className="tool-cards-list">
+                {activeTools.map((t, idx) => (
+                  <ToolCallCard key={t.id || idx} tool={t} />
+                ))}
+              </div>
+            )}
+            {streamingText && (
+              <div className="chat-message-content markdown-body streaming">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {streamingText}
+                </ReactMarkdown>
+              </div>
+            )}
+          </div>
+        )}
+
+        {pendingApproval && (
+          <div className="approval-banner">
+            <div className="approval-title">
+              ⚠️ Permission Required ({pendingApproval.level})
+            </div>
+            <pre className="approval-cmd">{pendingApproval.command}</pre>
+            <div className="approval-actions">
+              <button
+                type="button"
+                className="btn-approve"
+                onClick={() => onApprovalResponse(pendingApproval.id, true, false)}
+              >
+                Allow Once
+              </button>
+              <button
+                type="button"
+                className="btn-approve-all"
+                onClick={() => onApprovalResponse(pendingApproval.id, true, true)}
+              >
+                Allow Session
+              </button>
+              <button
+                type="button"
+                className="btn-deny"
+                onClick={() => onApprovalResponse(pendingApproval.id, false, false)}
+              >
+                Deny
+              </button>
             </div>
           </div>
         )}
+
         <div ref={messagesEndRef} />
       </div>
-      <form onSubmit={handleSubmit} className="chat-input-area">
-        <input
-          ref={inputRef}
-          className="chat-input"
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={isStreaming ? 'Waiting for response...' : 'Ask something...'}
-          disabled={isStreaming}
-        />
-        <button
-          className="chat-send"
-          type="submit"
-          disabled={!input.trim() || isStreaming}
-        >
-          {isStreaming ? '...' : '→'}
-        </button>
-      </form>
+
+      <div className="chat-composer-wrap">
+        {currentFile && (
+          <div className="chat-context-bar">
+            <button
+              type="button"
+              className="chat-context-chip"
+              onClick={attachCurrentFile}
+              title="Attach current file to prompt"
+            >
+              + @{currentFile.split('/').pop()}
+            </button>
+            <span className="chat-hint">Shift+Enter newline · /plan · /tools</span>
+          </div>
+        )}
+        <form onSubmit={handleSubmit} className="chat-input-area">
+          <textarea
+            ref={inputRef}
+            rows={1}
+            className="chat-input"
+            value={input}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            placeholder={isStreaming ? 'Agent is working...' : 'Ask Uta to read, edit, or run commands...'}
+            disabled={isStreaming}
+          />
+          {isStreaming ? (
+            <button
+              className="chat-stop"
+              type="button"
+              onClick={onStop}
+              title="Stop generation"
+            >
+              ■
+            </button>
+          ) : (
+            <button
+              className="chat-send"
+              type="submit"
+              disabled={!input.trim()}
+            >
+              →
+            </button>
+          )}
+        </form>
+      </div>
     </div>
   )
 }

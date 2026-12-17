@@ -203,18 +203,83 @@ def _run_cmd(cmd: list[str], cwd_dir: str | None = None) -> tuple[str, str, int]
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "version": "7.0", "cwd": str(cwd)}
+    return {
+        "status": "ok",
+        "version": "7.1",
+        "cwd": str(cwd),
+        "model": agent.model if agent else "unknown",
+        "provider": agent.provider if agent else "unknown",
+    }
+
+
+class ConfigUpdateRequest(BaseModel):
+    model: Optional[str] = None
+    provider: Optional[str] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    temperature: Optional[float] = None
+    mode: Optional[str] = None  # ask | allow | deny
 
 
 @app.get("/api/config")
 async def get_config():
     if not cfg:
-        return {"model": "unknown"}
+        return {"model": "unknown", "provider": "unknown", "base_url": "", "has_api_key": False, "temperature": 0.3, "mode": "ask"}
     return {
-        "model": cfg.get("model", "deepseek-chat"),
-        "provider": cfg.get("provider", "deepseek"),
+        "model": agent.model if agent else cfg.get("model", "auto"),
+        "provider": agent.provider if agent else cfg.get("provider", "auto"),
+        "base_url": cfg.get_base_url() if cfg else "",
+        "has_api_key": bool(cfg.get("api_key") or os.environ.get("OPENAI_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")),
         "temperature": cfg.get("temperature", 0.3),
+        "mode": agent.perm.mode if agent else "ask",
     }
+
+
+@app.post("/api/config")
+async def update_config(req: ConfigUpdateRequest):
+    if not cfg or not agent:
+        raise HTTPException(503, "Server not ready")
+    if req.temperature is not None:
+        cfg.set("temperature", max(0.0, min(2.0, float(req.temperature))))
+    if req.mode in ("ask", "allow", "deny"):
+        agent.perm.mode = req.mode
+    if req.base_url is not None:
+        cfg.set("base_url", req.base_url.strip())
+    if req.api_key:
+        cfg.set("api_key", req.api_key.strip())
+    if req.model is not None or req.provider is not None or req.base_url is not None or req.api_key:
+        agent.set_model(req.model or agent.model, req.provider or agent.provider)
+    try:
+        cfg.save_global()
+    except OSError:
+        pass
+    return {
+        "status": "updated",
+        "model": agent.model,
+        "provider": agent.provider,
+        "base_url": cfg.get_base_url(),
+        "temperature": cfg.get("temperature", 0.3),
+        "mode": agent.perm.mode,
+    }
+
+
+@app.get("/api/models")
+async def list_models():
+    models = cfg.list_available_models() if cfg else []
+    return {
+        "models": models,
+        "current": {
+            "model": agent.model if agent else None,
+            "provider": agent.provider if agent else None,
+        },
+    }
+
+
+@app.get("/api/tools")
+async def list_tools():
+    if not agent:
+        return {"tools": []}
+    return {"tools": agent.tools.get_openai_tools()}
 
 
 @app.post("/api/chat")
@@ -222,10 +287,116 @@ async def chat(req: ChatRequest):
     if not agent:
         raise HTTPException(503, "Server not ready")
     try:
-        result = agent.run(req.message)
-        return {"response": result}
+        if req.model and req.model != agent.model:
+            agent.set_model(req.model)
+        result = await asyncio.to_thread(agent.run, req.message)
+        return {"response": result, "model": agent.model, "provider": agent.provider}
     except Exception as e:
         raise HTTPException(500, str(e))
+
+
+@app.post("/api/chat/reset")
+async def reset_chat():
+    if not agent:
+        raise HTTPException(503, "Server not ready")
+    agent.reset_history()
+    return {"status": "reset"}
+
+
+@app.get("/api/daemon/status")
+async def daemon_status():
+    try:
+        from ipc import DaemonClient
+        dc = DaemonClient()
+        if dc.is_running():
+            return {"daemon": True, **dc.get_status()}
+    except Exception:
+        pass
+    return {"daemon": False}
+
+
+@app.get("/v1/models")
+async def openai_list_models():
+    models = cfg.list_available_models() if cfg else []
+    data = [{"id": m["id"], "object": "model", "owned_by": m["provider"]} for m in models]
+    if agent and agent.model and not any(d["id"] == agent.model for d in data):
+        data.insert(0, {"id": agent.model, "object": "model", "owned_by": agent.provider})
+    return {"object": "list", "data": data}
+
+
+@app.post("/v1/chat/completions")
+async def openai_chat_completions(payload: dict):
+    """OpenAI-compatible endpoint: any client gets local LLM + Uta tools."""
+    if not agent:
+        raise HTTPException(503, "Server not ready")
+    messages = payload.get("messages", [])
+    user_text = ""
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            user_text = m.get("content", "")
+            break
+    if not user_text:
+        raise HTTPException(400, "No user message found")
+    req_model = payload.get("model")
+    if req_model and req_model != agent.model:
+        agent.set_model(req_model)
+
+    import time as _time
+    import uuid as _uuid
+    from fastapi.responses import StreamingResponse
+
+    if payload.get("stream"):
+        async def sse_gen():
+            cid = f"chatcmpl-{_uuid.uuid4().hex[:12]}"
+            q: asyncio.Queue = asyncio.Queue()
+            loop = asyncio.get_running_loop()
+
+            def worker():
+                try:
+                    for ev in agent.run_events(user_text, reset=False):
+                        loop.call_soon_threadsafe(q.put_nowait, ev)
+                finally:
+                    loop.call_soon_threadsafe(q.put_nowait, None)
+
+            asyncio.get_running_loop().run_in_executor(None, worker)
+            while True:
+                ev = await q.get()
+                if ev is None:
+                    break
+                if ev.get("type") == "stream":
+                    chunk = {
+                        "id": cid,
+                        "object": "chat.completion.chunk",
+                        "created": int(_time.time()),
+                        "model": agent.model,
+                        "choices": [{"index": 0, "delta": {"content": ev.get("content", "")}, "finish_reason": None}],
+                    }
+                    yield f"data: {json.dumps(chunk)}\n\n"
+                elif ev.get("type") == "done":
+                    end_chunk = {
+                        "id": cid,
+                        "object": "chat.completion.chunk",
+                        "created": int(_time.time()),
+                        "model": agent.model,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    }
+                    yield f"data: {json.dumps(end_chunk)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(sse_gen(), media_type="text/event-stream")
+
+    final_content = await asyncio.to_thread(agent.run, user_text)
+    return {
+        "id": f"chatcmpl-{_uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "created": int(_time.time()),
+        "model": agent.model,
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": final_content},
+            "finish_reason": "stop",
+        }],
+    }
 
 
 @app.post("/api/files/read")
@@ -309,44 +480,106 @@ async def websocket_chat(ws: WebSocket):
 
 @app.websocket("/ws/chat-enhanced")
 async def websocket_chat_enhanced(ws: WebSocket):
-    """Streaming chat: send {message: "..."}, receive token-by-token chunks."""
+    """Persistent agentic WebSocket: streams tokens, tool calls, and interactive approvals."""
     await ws.accept()
-    try:
-        data = await ws.receive_text()
-        msg = json.loads(data)
-        user_message = msg.get("message", "")
+    if not agent:
+        await ws.send_json({"type": "error", "message": "Server not ready"})
+        await ws.close()
+        return
 
-        client = _get_llm_client()
-        if not client:
-            await ws.send_json({"type": "error", "content": "No LLM client configured"})
-            return
+    import threading
+    import uuid as _uuid
 
-        model = _get_model()
-        stream = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": "You are Uta, an AI coding assistant. Be concise and helpful."},
-                {"role": "user", "content": user_message},
-            ],
-            stream=True,
-            temperature=cfg.get("temperature", 0.3) if cfg else 0.3,
-            max_tokens=4096,
+    loop = asyncio.get_running_loop()
+    event_q: asyncio.Queue = asyncio.Queue()
+    pending_approvals: dict[str, tuple[threading.Event, dict]] = {}
+    stop_event = threading.Event()
+    active_task: asyncio.Task | None = None
+
+    def ws_approve(cmd: str, level: str) -> bool:
+        req_id = _uuid.uuid4().hex[:8]
+        ev = threading.Event()
+        holder = {"approved": False}
+        pending_approvals[req_id] = (ev, holder)
+        loop.call_soon_threadsafe(
+            event_q.put_nowait,
+            {"type": "approval_required", "id": req_id, "command": cmd, "level": level},
         )
+        ev.wait(timeout=120)
+        pending_approvals.pop(req_id, None)
+        return bool(holder.get("approved", False))
 
-        full_content = ""
-        for chunk in stream:
-            delta = chunk.choices[0].delta if chunk.choices else None
-            if delta and delta.content:
-                content = delta.content
-                full_content += content
-                await ws.send_json({"type": "token", "content": content})
+    prev_on_approve = agent.perm.on_approve
+    agent.perm.on_approve = ws_approve
 
-        await ws.send_json({"type": "done", "model": model, "full_content": full_content})
+    async def sender_loop():
+        while True:
+            ev = await event_q.get()
+            if ev is None:
+                break
+            await ws.send_json(ev)
+
+    sender_task = asyncio.create_task(sender_loop())
+
+    def run_agent_turn(user_message: str):
+        try:
+            for ev in agent.run_events(user_message, reset=False, stop_event=stop_event):
+                loop.call_soon_threadsafe(event_q.put_nowait, ev)
+        except Exception as exc:
+            loop.call_soon_threadsafe(event_q.put_nowait, {"type": "error", "message": str(exc)})
+
+    try:
+        while True:
+            raw = await ws.receive_text()
+            msg = json.loads(raw)
+            mtype = msg.get("type", "chat")
+
+            if mtype == "stop":
+                stop_event.set()
+                continue
+
+            if mtype == "reset":
+                agent.reset_history()
+                await event_q.put({"type": "reset_ack"})
+                continue
+
+            if mtype == "approval_response":
+                req_id = msg.get("id", "")
+                if req_id in pending_approvals:
+                    ev, holder = pending_approvals[req_id]
+                    approved = bool(msg.get("approved", False))
+                    holder["approved"] = approved
+                    if approved and msg.get("always"):
+                        agent.perm.mode = "allow"
+                    ev.set()
+                continue
+
+            user_message = (msg.get("message") or "").strip()
+            if not user_message:
+                continue
+
+            req_model = msg.get("model")
+            req_provider = msg.get("provider")
+            if (req_model and req_model != agent.model) or (req_provider and req_provider != agent.provider):
+                agent.set_model(req_model or agent.model, req_provider)
+
+            stop_event.clear()
+            active_task = asyncio.create_task(asyncio.to_thread(run_agent_turn, user_message))
     except WebSocketDisconnect:
-        pass
+        stop_event.set()
+        for ev, holder in list(pending_approvals.values()):
+            holder["approved"] = False
+            ev.set()
     except Exception as e:
         try:
-            await ws.send_json({"type": "error", "content": str(e)})
+            await ws.send_json({"type": "error", "message": str(e)})
+        except Exception:
+            pass
+    finally:
+        agent.perm.on_approve = prev_on_approve
+        await event_q.put(None)
+        try:
+            await sender_task
         except Exception:
             pass
 

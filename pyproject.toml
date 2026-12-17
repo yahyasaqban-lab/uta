@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uta-ai"
+version = "7.1.0"
+description = "Uta — Local-first AI Coding Agent Platform (CLI, API, MCP, Web IDE)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+  "fastapi>=0.110.0",
+  "uvicorn[standard]>=0.27.0",
+  "openai>=1.30.0",
+  "pydantic>=2.6.0",
+  "pyyaml>=6.0",
+  "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+tui = ["textual>=0.58.0"]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+uta = "uta:main"
+uta-mcp = "mcp_server:serve_mcp"
+uta-api = "server.api:main"
