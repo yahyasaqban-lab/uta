@@ -197,7 +197,7 @@ class Config:
         if known:
             key_env = known.get("key_env")
             if key_env:
-                k = os.environ.get(key_env)
+                k = os.environ.get(key_env) or self._read_hayula_secret(key_env)
                 if k:
                     return k
                 return None
@@ -215,11 +215,26 @@ class Config:
                 return api_key
             return "no-key"
 
-        # Fallback: try env vars
-        for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"]:
-            k = os.environ.get(env_var)
+        # Fallback: try env vars + hayula-agents secrets.env
+        for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"]:
+            k = os.environ.get(env_var) or self._read_hayula_secret(env_var)
             if k:
                 return k
+        return None
+
+    def _read_hayula_secret(self, key_env: str) -> str | None:
+        """Read API key from ~/hayula-agents/secrets.env if present."""
+        secrets_file = Path(os.environ.get("HAYULA_HOME", str(Path.home() / "hayula-agents"))) / "secrets.env"
+        try:
+            if secrets_file.exists():
+                for line in secrets_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                    line = line.strip()
+                    if line.startswith(f"{key_env}="):
+                        val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                        if val:
+                            return val
+        except OSError:
+            pass
         return None
 
     def get_base_url(self) -> str:

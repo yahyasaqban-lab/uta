@@ -54,6 +54,8 @@ class ToolRegistry:
             "schedule_add": self.schedule_add,
             "schedule_list": self.schedule_list,
             "schedule_remove": self.schedule_remove,
+            # Hayula Agents
+            "hayula_run": self.hayula_run,
         }
         # Merge MCP dynamic tools if loaded
         if not self._mcp_tools_loaded:
@@ -178,3 +180,27 @@ class ToolRegistry:
             return s.remove(name)
         except Exception as e:
             return f"Schedule error: {e}"
+
+    def hayula_run(self, task: str, plan: bool = False) -> str:
+        """Delegate a task (or parallel --plan) to hayula-agents."""
+        import shutil, sys
+        if not self.perm.check(f"hayula_run: {task[:80]}", "medium"):
+            return "DENIED by permission policy"
+        cmd = None
+        if shutil.which("hayula"):
+            cmd = ["hayula"]
+        else:
+            local_entry = self.cwd.parent / "hayula-agents" / "hayula_agents.py"
+            if local_entry.exists():
+                cmd = [sys.executable, str(local_entry)]
+        if not cmd:
+            return "hayula-agents not found. Install it or clone next to uta."
+        if plan:
+            cmd.append("--plan")
+        cmd.extend(["--yes", task])
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(self.cwd), timeout=180)
+            out = (r.stdout or "") + (f"\n[stderr]\n{r.stderr}" if r.stderr else "")
+            return out.strip()[:4000] or f"(exit {r.returncode})"
+        except Exception as e:
+            return f"Hayula error: {e}"

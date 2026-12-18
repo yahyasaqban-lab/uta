@@ -322,8 +322,8 @@ def _run_web_api(a, uta_dir, python):
 def main():
     import argparse
 
-    # Short subcommand aliases: `uta web`, `uta api`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`
-    _SHORT_CMDS = {"web", "api", "tui", "mcp", "setup", "models", "menu", "status", "stop", "daemon", "chat"}
+    # Short subcommand aliases: `uta web`, `uta api`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`, `uta integrate`
+    _SHORT_CMDS = {"web", "api", "tui", "mcp", "setup", "models", "menu", "integrate", "status", "stop", "daemon", "chat"}
     if len(sys.argv) >= 2 and sys.argv[1] in _SHORT_CMDS:
         sys.argv[1] = f"--{sys.argv[1]}"
 
@@ -389,6 +389,7 @@ def main():
     p.add_argument("--api", action="store_true", help="Start API server only (http://localhost:8765)")
     p.add_argument("--mcp", action="store_true", help="Run as stdio MCP server for external AI agents")
     p.add_argument("--menu", action="store_true", help="Open classic arrow-key launcher menu")
+    p.add_argument("--integrate", action="store_true", help="Register Uta MCP tools into ~/hayula-agents/config.yaml")
 
     a = p.parse_args()
 
@@ -403,6 +404,23 @@ def main():
     if a.mcp:
         from mcp_server import serve_mcp
         serve_mcp(cwd, mode=mode)
+        return
+
+    if a.integrate:
+        import yaml
+        hayula_home = Path(os.environ.get("HAYULA_HOME", str(Path.home() / "hayula-agents")))
+        hayula_home.mkdir(parents=True, exist_ok=True)
+        cfg_file = hayula_home / "config.yaml"
+        data = {}
+        if cfg_file.exists():
+            data = yaml.safe_load(cfg_file.read_text(encoding="utf-8")) or {}
+        data.setdefault("mcp", {}).setdefault("servers", {})["uta"] = {
+            "command": sys.executable,
+            "args": [str(UTA_DIR / "mcp_server.py"), "--cwd", str(cwd), "--mode", "allow"],
+        }
+        cfg_file.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        print(f"✅ Registered Uta MCP server (22 tools) in {cfg_file}")
+        print("   Now `hayula` can use Uta's tools, and `hayula --provider uta` routes through Uta (:8765/v1)!")
         return
 
     # ── Daemon Commands ──
