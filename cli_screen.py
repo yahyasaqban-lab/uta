@@ -13,6 +13,7 @@ from __future__ import annotations
 import atexit
 import codecs
 import os
+import re
 import select
 import shutil
 import signal
@@ -30,6 +31,11 @@ BANNER = [
 
 CYAN, DIM, BOLD, RESET = "\x1b[1;36m", "\x1b[90m", "\x1b[1m", "\x1b[0m"
 MAX_MENU = 8
+MAX_LOG_LINES = 5000
+
+_CSI = re.compile(r"\x1b\[([0-9;?]*)([ -/]*)([@-~])")
+_OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_SGR = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def supported() -> bool:
@@ -63,6 +69,48 @@ def _fit(s: str, width: int) -> str:
     return "".join(out)
 
 
+def _wrap(line: str, width: int) -> list[str]:
+    """Split a line (which may hold SGR colour codes) into rows of `width` cells."""
+    rows, cur, w, sgr = [], "", 0, ""
+    i = 0
+    while i < len(line):
+        m = _SGR.match(line, i)
+        if m:
+            code = m.group(0)
+            cur += code
+            sgr = "" if code in ("\x1b[0m", "\x1b[m") else sgr + code
+            i = m.end()
+            continue
+        c = line[i]
+        cw = _cw(c)
+        if w + cw > width:
+            rows.append(cur + RESET)
+            cur, w = sgr, 0
+        cur += c
+        w += cw
+        i += 1
+    rows.append(cur + (RESET if sgr else ""))
+    return rows
+
+
+class _Tee:
+    """Stands in for sys.stdout: passes text through and records it for scrollback."""
+
+    def __init__(self, screen: "PinnedScreen", real):
+        self._screen = screen
+        self._real = real
+
+    def write(self, s):
+        self._screen._log_feed(s)
+        return self._real.write(s)
+
+    def flush(self):
+        return self._real.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
 class PinnedScreen:
     def __init__(self, slash_cmds: list[tuple[str, str]]):
         self.cmds = slash_cmds
@@ -78,6 +126,10 @@ class PinnedScreen:
         self._fd = sys.stdin.fileno()
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._footer_drawn = 4
+        self._real = sys.stdout
+        self._log: list[str] = []
+        self._partial = ""
+        self.scroll = 0  # rows scrolled up from the live bottom
 
     # ── geometry ──────────────────────────────────────────────
 
@@ -104,16 +156,84 @@ class PinnedScreen:
     # ── low-level output ──────────────────────────────────────
 
     def _w(self, s: str):
-        sys.stdout.write(s)
+        self._real.write(s)
 
     def _flush(self):
-        sys.stdout.flush()
+        self._real.flush()
+
+    # ── transcript (for PgUp scrollback and repaint on resize) ─
+
+    def _log_feed(self, s: str):
+        s = _OSC.sub("", s)
+        i = 0
+        while i < len(s):
+            c = s[i]
+            if c == "\x1b":
+                m = _CSI.match(s, i)
+                if not m:
+                    i += 2
+                    continue
+                params, _, final = m.groups()
+                if final == "m":
+                    self._partial += m.group(0)
+                elif final == "A":  # cursor up: the caller is about to redraw those lines
+                    n = int(params) if params.isdigit() else 1
+                    del self._log[max(0, len(self._log) - n):]
+                    self._partial = ""
+                elif final == "K" and params == "2":
+                    self._partial = ""
+                i = m.end()
+                continue
+            if c == "\n":
+                self._log.append(self._partial)
+                self._partial = ""
+            elif c == "\r":
+                if s[i + 1:i + 2] != "\n":
+                    self._partial = ""
+            elif c == "\b":
+                self._partial = self._partial[:-1]
+            elif c >= " " or c == "\t":
+                self._partial += "    " if c == "\t" else c
+            i += 1
+        if len(self._log) > MAX_LOG_LINES:
+            del self._log[: len(self._log) - MAX_LOG_LINES]
+
+    def _rows(self) -> list[str]:
+        _, cols = self._size()
+        out: list[str] = []
+        for line in self._log:
+            out.extend(_wrap(line, cols))
+        out.extend(_wrap(self._partial, cols))  # last row = where the cursor is
+        return out
+
+    def _render_view(self):
+        """Draw the scroll region from the transcript at the current scroll offset."""
+        top, bottom = self._region()
+        h = bottom - top + 1
+        rows = self._rows()
+        self.scroll = max(0, min(self.scroll, len(rows) - h))
+        end = len(rows) - self.scroll
+        view = rows[max(0, end - h):end]
+        for k in range(h):
+            self._w(f"\x1b[{top + k};1H\x1b[2K")
+            if k < len(view):
+                self._w(view[k] + RESET)
+        if self.scroll == 0:
+            last_row = top + len(view) - 1
+            col = min(_sw(_SGR.sub("", view[-1])) + 1, self._size()[1]) if view else 1
+            self._w(f"\x1b[{max(last_row, top)};{col}H\x1b7")
+
+    def _scroll_by(self, delta: int):
+        self.scroll = max(0, self.scroll + delta)
+        self._render_view()
 
     # ── lifecycle ─────────────────────────────────────────────
 
     def start(self, title: str, subtitle: str, status: str):
         self.title, self.subtitle, self.status = title, subtitle, status
         self.active = True
+        self._real = sys.stdout
+        sys.stdout = _Tee(self, self._real)
         signal.signal(signal.SIGWINCH, self._on_resize)
         atexit.register(self.stop)
         self._paint_all()
@@ -122,6 +242,11 @@ class PinnedScreen:
         if not self.active:
             return
         self.active = False
+        if isinstance(sys.stdout, _Tee):
+            sys.stdout = self._real
+        if self.scroll:
+            self.scroll = 0
+            self._render_view()
         rows, _ = self._size()
         self.menu = []
         top_footer = rows - self._footer_drawn + 1
@@ -135,11 +260,13 @@ class PinnedScreen:
         self._resized = True
 
     def _paint_all(self):
-        """Clear and draw header, empty scroll region, footer."""
+        """Clear and draw header, conversation (from the transcript), footer."""
         top, bottom = self._region()
         self._w("\x1b[r\x1b[2J\x1b[H")
         self._draw_header()
-        self._w(f"\x1b[{top};{bottom}r\x1b[{top};1H\x1b7")
+        self._w(f"\x1b[{top};{bottom}r")
+        self.scroll = 0
+        self._render_view()
         self._draw_footer()
         self._w("\x1b8")
         self._flush()
@@ -208,7 +335,11 @@ class PinnedScreen:
         r += 1
         self._w(f"\x1b[{r};1H\x1b[2K{DIM}╰{'─' * (cols - 2)}╯{RESET}")
         r += 1
-        self._w(f"\x1b[{r};1H\x1b[2K  {DIM}{_fit(self.status, cols - 3)}{RESET}")
+        if self.scroll:
+            note = f"↑ {self.scroll} lines up · PgUp/PgDn scroll · Esc or End to jump back"
+            self._w(f"\x1b[{r};1H\x1b[2K  \x1b[33m{_fit(note, cols - 3)}{RESET}")
+        else:
+            self._w(f"\x1b[{r};1H\x1b[2K  {DIM}{_fit(self.status, cols - 3)}{RESET}")
         self._footer_drawn = self._footer_rows()
         return (input_row, caret_col) if caret_col else None
 
@@ -312,6 +443,8 @@ class PinnedScreen:
                     continue
                 if ch is None:
                     continue
+                if self.scroll and ch != "\x1b":
+                    self._scroll_by(-self.scroll)
 
                 if ch in ("\r", "\n"):
                     if self.menu and buf not in [m[0].strip() for m in self.menu]:
@@ -348,6 +481,16 @@ class PinnedScreen:
                         sel = 0
                 elif ch == "\x1b":
                     seq = self._read_escape()
+                    page = max(1, self._region()[1] - self._region()[0])
+                    if seq in ("5~", "6~", "shift-A", "shift-B"):
+                        step = {"5~": page, "6~": -page, "shift-A": 3, "shift-B": -3}[seq]
+                        self._scroll_by(step)
+                        render()
+                        continue
+                    if self.scroll and seq in ("esc", "F"):
+                        self._scroll_by(-self.scroll)
+                        render()
+                        continue
                     if seq == "paste":
                         text = self._read_paste().replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
                         buf = buf[:pos] + text + buf[pos:]
@@ -377,7 +520,9 @@ class PinnedScreen:
                     sel = 0
                 render()
 
-            # submit: close the menu, echo the line into the output area
+            # submit: back to the live view, close the menu, echo the line
+            if self.scroll:
+                self._scroll_by(-self.scroll)
             old_h = self._footer_rows()
             self.menu = []
             self._resize_footer(old_h, self._footer_rows())
@@ -385,6 +530,7 @@ class PinnedScreen:
             self._draw_footer()
             self._w("\x1b8")
             self._w(f"\r\n{CYAN}❯{RESET} {buf}\r\n")
+            self._log_feed(f"\n{CYAN}❯{RESET} {buf}\n")
             self._flush()
             if buf.strip() and (not self.history or self.history[-1] != buf):
                 self.history.append(buf)
@@ -414,7 +560,9 @@ class PinnedScreen:
             return "H"
         if seq in ("4~", "8~"):
             return "F"
-        return seq[-1] if seq[-1].isalpha() else seq
+        if seq[-1].isalpha():
+            return ("shift-" + seq[-1]) if ";2" in seq else seq[-1]
+        return seq
 
     def _read_paste(self) -> str:
         text = ""

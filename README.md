@@ -376,7 +376,7 @@ Hello! What are we building today?
   ollama/qwen3:32b · ~/project · / commands · ↑↓ history · ctrl+c quit
 ```
 
-Keys: `/` opens the command menu (`↑↓`, `Tab`, `Enter`), `↑↓` recalls history, `←→` / `Ctrl+A` / `Ctrl+E` move the cursor, `Ctrl+U` clears the line, `Ctrl+C` clears the line or quits. Set `UTA_CLASSIC=1` for the old line-by-line prompt.
+Keys: `/` opens the command menu (`↑↓`, `Tab`, `Enter`), `↑↓` recalls history, `←→` / `Ctrl+A` / `Ctrl+E` move the cursor, `Ctrl+U` clears the line, `Ctrl+C` clears the line or quits. `PgUp` / `PgDn` (or `Shift+↑↓`) scroll back through the conversation; `Esc`, `End` or typing jumps back to the latest output. On a MacBook keyboard PgUp is `Fn+↑`. Set `UTA_CLASSIC=1` for the old line-by-line prompt.
 
 ---
 
