@@ -322,8 +322,8 @@ def _run_web_api(a, uta_dir, python):
 def main():
     import argparse
 
-    # Short subcommand aliases: `uta web`, `uta api`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`, `uta integrate`
-    _SHORT_CMDS = {"web", "api", "tui", "mcp", "setup", "models", "menu", "integrate", "status", "stop", "daemon", "chat"}
+    # Short subcommand aliases: `uta web`, `uta api`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`, `uta integrate`, `uta doctor`, `uta config`
+    _SHORT_CMDS = {"web", "api", "tui", "mcp", "setup", "models", "menu", "integrate", "doctor", "config", "status", "stop", "daemon", "chat"}
     if len(sys.argv) >= 2 and sys.argv[1] in _SHORT_CMDS:
         sys.argv[1] = f"--{sys.argv[1]}"
 
@@ -344,7 +344,9 @@ def main():
     p.add_argument("--api-key", help="API key for cloud/custom provider")
     p.add_argument("--base-url", help="Custom OpenAI-compatible base URL")
     p.add_argument("--models", action="store_true", help="List available local & cloud models")
-    p.add_argument("--setup", action="store_true", help="Interactive CLI setup for provider, model, and API key")
+    p.add_argument("--setup", action="store_true", help="Interactive arrow-key onboarding wizard (provider, model, keys, gateways)")
+    p.add_argument("--doctor", action="store_true", help="Run health & readiness check (local LLMs, keys, gateways, MCP, Hayula)")
+    p.add_argument("--config", action="store_true", help="Show or manage config (path | get <key> | set <key> <val> | edit | soul)")
 
     # Daemon commands
     p.add_argument("--daemon", "-d", action="store_true", help="Start background daemon")
@@ -726,33 +728,257 @@ def main():
             print(f"  • {m['provider']}/{m['id']} [{tag}]")
         return
 
+    def _arrow_select(title: str, options: list[tuple[str, str]], default_idx: int = 0) -> str | None:
+        """Arrow-key selector for TTY terminals, with clean numbered fallback when piped."""
+        if not sys.stdin.isatty():
+            print(f"\n  \x1b[1;36m{title}\x1b[0m")
+            for idx, (val, label) in enumerate(options, 1):
+                mark = " (default)" if idx - 1 == default_idx else ""
+                print(f"    {idx:2d}) {label}{mark}")
+            try:
+                raw = input(f"  Choose [1-{len(options)}, default {default_idx + 1}]: ").strip()
+            except EOFError:
+                raw = ""
+            if not raw:
+                return options[default_idx][0]
+            if raw.isdigit() and 1 <= int(raw) <= len(options):
+                return options[int(raw) - 1][0]
+            for val, _ in options:
+                if raw.lower() == val.lower():
+                    return val
+            return None
+
+        import tty, termios
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        sel = max(0, min(default_idx, len(options) - 1))
+        print(f"\n  \x1b[1;36m{title}\x1b[0m \x1b[90m(↑↓ move · Enter select · Esc cancel)\x1b[0m")
+
+        def draw(first: bool = False):
+            if not first:
+                sys.stdout.write(f"\x1b[{len(options)}A")
+            for i, (_, label) in enumerate(options):
+                if i == sel:
+                    sys.stdout.write(f"\r\x1b[2K  \x1b[1;36m▶ {label}\x1b[0m\n")
+                else:
+                    sys.stdout.write(f"\r\x1b[2K    \x1b[90m{label}\x1b[0m\n")
+            sys.stdout.flush()
+
+        try:
+            tty.setraw(fd)
+            draw(first=True)
+            while True:
+                ch = sys.stdin.read(1)
+                if ch in ("\r", "\n"):
+                    return options[sel][0]
+                if ch in ("\x03", "\x04"):
+                    return None
+                if ch == "\x1b":
+                    ch2 = sys.stdin.read(1)
+                    if ch2 == "[":
+                        ch3 = sys.stdin.read(1)
+                        if ch3 == "A":
+                            sel = (sel - 1) % len(options)
+                        elif ch3 == "B":
+                            sel = (sel + 1) % len(options)
+                    else:
+                        return None
+                draw(first=False)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+    def _print_doctor(cfg_obj):
+        rep = cfg_obj.doctor()
+        ok = lambda b: "\x1b[32m● online\x1b[0m" if b else "\x1b[90m○ offline\x1b[0m"
+        yes = lambda b: "\x1b[32m✓ set\x1b[0m" if b else "\x1b[90m—\x1b[0m"
+        print("\n\x1b[1;36m🩺 Uta Doctor — Health & Readiness Report\x1b[0m")
+        print(f"  \x1b[90m{'─' * 56}\x1b[0m")
+        print(f"  \x1b[1mConfig & Identity\x1b[0m")
+        print(f"    Home Dir      : {rep['uta_home']}")
+        print(f"    config.yaml   : {rep['config_yaml']} ({'exists' if rep['config_yaml_exists'] else 'will create on save'})")
+        print(f"    SOUL.md       : {rep['soul_md']} ({'loaded' if rep['soul_exists'] else 'default'})")
+        print(f"    secrets.env   : {rep['secrets_env']} ({'0600 stored' if rep['secrets_exists'] else 'none yet'})")
+        print(f"    Active Model  : \x1b[36m{rep['active_provider']}/{rep['active_model']}\x1b[0m (mode: {rep['mode']})")
+        print(f"    Endpoint      : {rep['base_url']}  |  Key Ready: {yes(rep['has_active_key'])}")
+        print(f"\n  \x1b[1mLocal LLM Servers\x1b[0m")
+        for name, alive in rep["local_endpoints"].items():
+            print(f"    {name:<16}: {ok(alive)}")
+        print(f"\n  \x1b[1mCloud Provider Keys\x1b[0m \x1b[90m(env + ~/.uta/secrets.env + Hayula + Hermes)\x1b[0m")
+        keys_line = "  ".join(
+            f"{p}:{'\x1b[32m✓\x1b[0m' if has else '\x1b[90m·\x1b[0m'}"
+            for p, has in rep["cloud_keys"].items()
+        )
+        print(f"    {keys_line}")
+        print(f"\n  \x1b[1mGateways, Daemon & Ecosystem\x1b[0m")
+        tg = rep["gateways"]["telegram"]
+        dc = rep["gateways"]["discord"]
+        hy = rep["hayula"]
+        print(f"    Daemon        : {ok(rep['daemon_running'])}")
+        print(f"    Telegram Bot  : {'enabled' if tg['enabled'] else 'disabled'} (token: {yes(tg['has_token'])})")
+        print(f"    Discord Bot   : {'enabled' if dc['enabled'] else 'disabled'} (token: {yes(dc['has_token'])})")
+        print(f"    MCP Servers   : {', '.join(rep['mcp_servers']) if rep['mcp_servers'] else 'none configured'}")
+        print(f"    Cron Jobs     : {rep['schedules_count']}")
+        print(f"    Hayula Agents : CLI={'\x1b[32m✓\x1b[0m' if hy['cli_found'] else '\x1b[90m·\x1b[0m'}  SharedSecrets={'\x1b[32m✓\x1b[0m' if hy['secrets_shared'] else '\x1b[90m·\x1b[0m'}  MCP-Bridge={'\x1b[32m✓\x1b[0m' if hy['mcp_linked'] else '\x1b[90m· (run `uta integrate`)\x1b[0m'}")
+        print()
+
+    def _handle_config_cli(cfg_obj, subargs: list[str]):
+        import yaml
+        sub = subargs[0].lower() if subargs else "show"
+        if sub in ("show", "list"):
+            if not cfg_obj.yaml_path.exists():
+                cfg_obj.save_global()
+            print(f"\x1b[1;36m📄 {cfg_obj.yaml_path}\x1b[0m\n")
+            print(yaml.safe_dump(cfg_obj.to_yaml_dict(), sort_keys=False, allow_unicode=True))
+            return
+        if sub == "path":
+            print(f"config.yaml : {cfg_obj.yaml_path}")
+            print(f"settings    : {cfg_obj.yaml_path.parent / 'settings.json'}")
+            print(f"SOUL.md     : {cfg_obj.soul_path}")
+            print(f"secrets.env : {cfg_obj.secrets_path}")
+            return
+        if sub == "get" and len(subargs) >= 2:
+            val = cfg_obj.get(subargs[1])
+            print(yaml.safe_dump(val, sort_keys=False, allow_unicode=True).strip() if isinstance(val, (dict, list)) else val)
+            return
+        if sub == "set" and len(subargs) >= 3:
+            k, raw_v = subargs[1], " ".join(subargs[2:])
+            if raw_v.lower() in ("true", "false"):
+                v: object = raw_v.lower() == "true"
+            else:
+                try:
+                    v = int(raw_v) if raw_v.isdigit() else float(raw_v)
+                except ValueError:
+                    v = raw_v
+            if k.upper().endswith("_KEY") or k.upper().endswith("_TOKEN"):
+                p_sec = cfg_obj.set_secret(k.upper(), str(raw_v))
+                print(f"✅ Stored secret {k.upper()} in {p_sec} (mode 0600)")
+                return
+            cfg_obj.set(k, v)
+            saved = cfg_obj.save_global()
+            print(f"✅ Set {k} = {v} ({saved})")
+            return
+        if sub == "soul":
+            if len(subargs) >= 2 and subargs[1] == "edit":
+                editor = os.environ.get("EDITOR", "nano")
+                subprocess.run([editor, str(cfg_obj.ensure_soul())])
+            else:
+                print(f"\x1b[1;36m🧬 {cfg_obj.soul_path}\x1b[0m\n")
+                print(cfg_obj.get_soul())
+            return
+        if sub == "edit":
+            if not cfg_obj.yaml_path.exists():
+                cfg_obj.save_global()
+            editor = os.environ.get("EDITOR", "nano")
+            subprocess.run([editor, str(cfg_obj.yaml_path)])
+            return
+        print("Usage: uta config [show | path | get <key> | set <key> <value> | edit | soul [edit]]")
+
     def _run_setup_wizard(cfg_obj):
+        import getpass
         from config import KNOWN_PROVIDERS
-        provs = ["ollama", "lmstudio", "vllm", "llamacpp", "hayula",
-                 "anthropic", "gemini", "openai", "deepseek", "mistral", "groq", "openrouter", "xai"]
-        print("\n\x1b[1;36m🔧 Uta Setup — Select Provider:\x1b[0m")
-        for idx, p_name in enumerate(provs, 1):
-            info = KNOWN_PROVIDERS.get(p_name, {})
-            def_m = info.get("default_model", "auto")
-            print(f"  \x1b[90m{idx:2d}.\x1b[0m {p_name:<12} \x1b[90m({def_m})\x1b[0m")
-        choice = input("\nChoose number or name: ").strip()
-        if choice.isdigit() and 1 <= int(choice) <= len(provs):
-            chosen = provs[int(choice) - 1]
-        elif choice in KNOWN_PROVIDERS:
-            chosen = choice
-        else:
-            print("Cancelled."); return False
+
+        print("\n\x1b[1;36m╔══════════════════════════════════════════════════════╗\x1b[0m")
+        print("\x1b[1;36m║   🐉 Uta Onboarding Wizard (Hermes / OpenClaw UX)    ║\x1b[0m")
+        print("\x1b[1;36m╚══════════════════════════════════════════════════════╝\x1b[0m")
+
+        prov_items = [
+            ("ollama",     "🟢 Ollama (Local · Free · Private — :11434)"),
+            ("lmstudio",   "🟢 LM Studio (Local OpenAI Server — :1234)"),
+            ("hayula",     "🟣 Hayula Gateway (Local Averroes/SAIF — :3456)"),
+            ("vllm",       "🟢 vLLM (Local High-Throughput — :8000)"),
+            ("llamacpp",   "🟢 llama.cpp Server (Local GGUF — :8080)"),
+            ("anthropic",  "☁️  Anthropic Claude (claude-sonnet-4)"),
+            ("gemini",     "☁️  Google Gemini (gemini-2.5-flash)"),
+            ("openai",     "☁️  OpenAI (gpt-4o)"),
+            ("deepseek",   "☁️  DeepSeek (deepseek-chat)"),
+            ("openrouter", "☁️  OpenRouter (200+ models)"),
+            ("groq",       "☁️  Groq (Ultra-fast LPU)"),
+            ("mistral",    "☁️  Mistral / Codestral"),
+            ("xai",        "☁️  xAI (Grok-3)"),
+        ]
+        cur_p = cfg_obj.get("provider", "ollama")
+        def_idx = next((i for i, (k, _) in enumerate(prov_items) if k == cur_p), 0)
+        chosen = _arrow_select("1/4 · Select AI Provider", prov_items, def_idx)
+        if not chosen:
+            print("  Cancelled.")
+            return False
+
         cfg_obj.set("provider", chosen)
         info = KNOWN_PROVIDERS.get(chosen, {})
-        def_model = info.get("default_model", "auto")
-        m_in = input(f"Model [{def_model}]: ").strip() or def_model
+
+        # Discover live models if local, or offer defaults
+        discovered = [m["id"] for m in cfg_obj.list_available_models() if m["provider"] == chosen]
+        def_model = info.get("default_model") or (discovered[0] if discovered else "auto")
+        if discovered:
+            model_opts = [(m, m) for m in discovered[:8]] + [("__custom__", "✏️  Enter custom model name...")]
+            m_pick = _arrow_select(f"2/4 · Select {chosen} Model", model_opts, 0)
+            if not m_pick:
+                print("  Cancelled."); return False
+            if m_pick == "__custom__":
+                m_in = input(f"  Model name [{def_model}]: ").strip() or def_model
+            else:
+                m_in = m_pick
+        else:
+            try:
+                m_in = input(f"\n  2/4 · Model [{def_model}]: ").strip() or def_model
+            except EOFError:
+                m_in = def_model
         cfg_obj.set("model", m_in)
-        if info.get("key_env"):
-            k_in = input(f"API Key ({info['key_env']}): ").strip()
+
+        # API Key (hidden input, stored in 0600 secrets.env)
+        key_env = info.get("key_env")
+        if key_env:
+            existing = cfg_obj.get_secret(key_env)
+            hint = " (already stored — Enter to keep)" if existing else ""
+            try:
+                k_in = getpass.getpass(f"  🔑 {key_env}{hint}: ").strip() if sys.stdin.isatty() else input(f"  🔑 {key_env}{hint}: ").strip()
+            except EOFError:
+                k_in = ""
             if k_in:
-                cfg_obj.set("api_key", k_in)
+                sec_path = cfg_obj.set_secret(key_env, k_in)
+                print(f"     \x1b[32m✓ Stored securely in {sec_path} (0600)\x1b[0m")
+
+        # Permission mode
+        mode_opts = [
+            ("ask",   "🛡️  Ask before risky/shell commands (Recommended)"),
+            ("allow", "⚡ Auto-allow all tools (Fastest autonomous coding)"),
+            ("deny",  "🔒 Read-only mode (Block writes & shell)"),
+        ]
+        cur_m = cfg_obj.get("mode", "ask")
+        m_idx = next((i for i, (k, _) in enumerate(mode_opts) if k == cur_m), 0)
+        picked_mode = _arrow_select("3/4 · Tool Safety & Permission Policy", mode_opts, m_idx) or "ask"
+        cfg_obj.set("mode", picked_mode)
+
+        # Optional Gateways (Telegram / Discord)
+        gw_opts = [
+            ("skip",     "⏭️  Skip messaging gateways for now"),
+            ("telegram", "📱 Configure Telegram Bot Gateway"),
+            ("discord",  "💬 Configure Discord Bot Gateway"),
+            ("both",     "🌐 Configure both Telegram & Discord"),
+        ]
+        gw_pick = _arrow_select("4/4 · Messaging Gateways (OpenClaw / Hermes style)", gw_opts, 0) or "skip"
+        if gw_pick in ("telegram", "both"):
+            t_tok = (getpass.getpass("  📱 TELEGRAM_BOT_TOKEN: ").strip() if sys.stdin.isatty() else input("  📱 TELEGRAM_BOT_TOKEN: ").strip())
+            if t_tok:
+                cfg_obj.set_secret("TELEGRAM_BOT_TOKEN", t_tok)
+                cfg_obj.set("gateways.telegram.enabled", True)
+        if gw_pick in ("discord", "both"):
+            d_tok = (getpass.getpass("  💬 DISCORD_BOT_TOKEN: ").strip() if sys.stdin.isatty() else input("  💬 DISCORD_BOT_TOKEN: ").strip())
+            if d_tok:
+                cfg_obj.set_secret("DISCORD_BOT_TOKEN", d_tok)
+                cfg_obj.set("gateways.discord.enabled", True)
+
         saved_path = cfg_obj.save_global()
-        print(f"\x1b[32m✅ Saved {chosen}/{m_in} to {saved_path}\x1b[0m")
+        cfg_obj.ensure_soul()
+
+        # Quick live reachability check
+        base_url = cfg_obj.get_base_url()
+        reachable = cfg_obj._check_endpoint(f"{base_url.rstrip('/')}/models") or (chosen == "ollama" and cfg_obj._check_endpoint("http://localhost:11434/api/tags"))
+        status_badge = "\x1b[32m● endpoint reachable\x1b[0m" if reachable else ("\x1b[32m● key ready\x1b[0m" if cfg_obj.get_api_key() else "\x1b[33m○ offline / start server or add key\x1b[0m")
+
+        print(f"\n  \x1b[32m✅ Saved config:\x1b[0m {saved_path}")
+        print(f"  \x1b[32m🧬 Persona file:\x1b[0m {cfg_obj.soul_path}")
+        print(f"  \x1b[36m🧠 Active Agent:\x1b[0m {chosen}/{m_in} ({status_badge})\n")
         return True
 
     def _print_welcome(ag):
@@ -764,7 +990,15 @@ def main():
   ╚██████╔╝   ██║   ██║  ██║
    ╚═════╝    ╚═╝   ╚═╝  ╚═╝\x1b[0m""")
         print(f"  \x1b[1mHey! I'm Uta\x1b[0m \x1b[90m({ag.provider}/{ag.model}) — {cwd.name}\x1b[0m")
-        print(f"  \x1b[90mAsk me anything, or tell me what to build. Type /help for options.\x1b[0m\n")
+        print(f"  \x1b[90mAsk me anything, or tell me what to build. Type / for commands.\x1b[0m\n")
+
+    if a.doctor:
+        _print_doctor(cfg)
+        return
+
+    if a.config:
+        _handle_config_cli(cfg, a.task or [])
+        return
 
     if a.setup:
         _run_setup_wizard(cfg)
@@ -786,7 +1020,10 @@ def main():
         _print_welcome(ag)
 
         _CLI_SLASH = [
-            ("/setup", "Configure provider, model & API key"),
+            ("/setup", "Onboarding wizard (provider, model, keys, gateways)"),
+            ("/doctor", "Health check (LLMs, keys, gateways, MCP, Hayula)"),
+            ("/config", "View ~/.uta/config.yaml settings"),
+            ("/soul", "View or customize ~/.uta/SOUL.md persona"),
             ("/models", "List available local & cloud models"),
             ("/model ", "Switch active model"),
             ("/tools", "List registered agent tools"),
@@ -896,7 +1133,10 @@ def main():
                     print("\x1b[90m👋 Bye!\x1b[0m")
                     break
                 if low in ("help", "/help"):
-                    print("  /setup          Configure provider, model & API key")
+                    print("  /setup          Arrow-key onboarding wizard (provider, model, keys, gateways)")
+                    print("  /doctor         Health check (local LLMs, keys, gateways, MCP, Hayula)")
+                    print("  /config         Show ~/.uta/config.yaml settings")
+                    print("  /soul           Show ~/.uta/SOUL.md persona (or `/soul edit`)")
                     print("  /models         List available local & cloud models")
                     print("  /model <name>   Switch model (e.g. /model qwen3:32b)")
                     print("  /tools          List registered tools")
@@ -907,6 +1147,17 @@ def main():
                     print("  /tui            Launch Terminal UI")
                     print("  /menu           Open arrow-key launcher menu")
                     print("  exit            Quit Uta")
+                    continue
+                if low == "/doctor":
+                    _print_doctor(cfg)
+                    continue
+                if low == "/config" or low.startswith("/config "):
+                    parts = t.split()[1:]
+                    _handle_config_cli(cfg, parts)
+                    continue
+                if low == "/soul" or low.startswith("/soul "):
+                    parts = ["soul"] + t.split()[1:]
+                    _handle_config_cli(cfg, parts)
                     continue
                 if low == "/integrate":
                     _integrate_hayula()
@@ -924,6 +1175,7 @@ def main():
                 if low == "/setup":
                     if _run_setup_wizard(cfg):
                         ag.set_model(cfg.get("model"), cfg.get("provider"))
+                        ag.perm.mode = cfg.get("mode", ag.perm.mode)
                         print(f"\x1b[36m🧠 Active: {ag.provider}/{ag.model}\x1b[0m")
                     continue
                 if low == "/models":

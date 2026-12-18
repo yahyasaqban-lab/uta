@@ -149,7 +149,8 @@ class TelegramAdapter(BaseChatAdapter):
 
     def __init__(self, bot_token: str = "", agent=None):
         super().__init__(agent_or_daemon=agent, name="telegram")
-        self.bot_token = bot_token or os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        from config import Config
+        self.bot_token = bot_token or os.environ.get("TELEGRAM_BOT_TOKEN", "") or (Config(Path.cwd()).get_secret("TELEGRAM_BOT_TOKEN") or "")
         self._running = False
 
     def run_forever(self):

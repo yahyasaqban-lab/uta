@@ -4,6 +4,7 @@ const ACTIVITIES = [
   { id: 'files', icon: '📁', label: 'Explorer' },
   { id: 'search', icon: '🔍', label: 'Search' },
   { id: 'git', icon: '⎇', label: 'Source Control' },
+  { id: 'hub', icon: '🌐', label: 'Gateway Hub (Bots · MCP · Soul · Doctor)' },
   { id: 'chat', icon: '💬', label: 'Chat' },
 ]
 

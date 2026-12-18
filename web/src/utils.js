@@ -162,3 +162,59 @@ export async function resetChat() {
 export async function fetchTools() {
   return apiFetch('/api/tools')
 }
+
+export async function fetchDoctor() {
+  return apiFetch('/api/doctor')
+}
+
+export async function fetchSoul() {
+  return apiFetch('/api/soul')
+}
+
+export async function saveSoul(content) {
+  return apiFetch('/api/soul', {
+    method: 'POST',
+    body: JSON.stringify({ content }),
+  })
+}
+
+export async function fetchConfigYaml() {
+  return apiFetch('/api/config/yaml')
+}
+
+export async function saveConfigYaml(content) {
+  return apiFetch('/api/config/yaml', {
+    method: 'POST',
+    body: JSON.stringify({ content }),
+  })
+}
+
+export async function fetchGateways() {
+  return apiFetch('/api/gateways')
+}
+
+export async function updateGateways(payload) {
+  return apiFetch('/api/gateways', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function addMcpServer(payload) {
+  return apiFetch('/api/mcp/add', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function removeMcpServer(name) {
+  return apiFetch('/api/mcp/remove', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export async function integrateHayula() {
+  return apiFetch('/api/hayula/integrate', { method: 'POST' })
+}
+

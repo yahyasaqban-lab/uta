@@ -168,8 +168,8 @@ class Agent:
             # Check if this is SAIF format (/v1/completions not /v1/chat/completions)
             is_saif = "saif" in provider.lower() or "/completions" in base_url
             print(f"🧠 {provider}/{model}")
-            if is_saif:
-                return None, model, provider  # SAIF uses raw HTTP, not OpenAI client
+            if is_saif or OpenAI is None:
+                return None, model, provider
             return OpenAI(api_key=api_key, base_url=base_url, timeout=120), model, provider
 
         # 2. Auto-detect: try Hayula Gateway
@@ -264,8 +264,14 @@ class Agent:
                 eco_available.append(names.get(svc, svc))
         
         eco_section = "\n".join(f"  • {s}" for s in eco_available) if eco_available else "  • None available"
-        
+        soul_text = self.cfg.get_soul().strip()
+        ws_docs = self.cfg.get_workspace_instructions().strip()
+        ws_section = f"\n\n## 📖 WORKSPACE INSTRUCTIONS\n{ws_docs}" if ws_docs else ""
+
         return f"""You are Uta, a friendly, sharp AI pair-programmer and coding agent running at {self.cwd} (Model: {provider}/{model}).
+
+## 🧬 SOUL & PERSONA (~/.uta/SOUL.md)
+{soul_text}{ws_section}
 
 ## 💬 CONVERSATION & WORKFLOW STYLE
 - Be natural, concise, and conversational—like Claude Code or Antigravity.

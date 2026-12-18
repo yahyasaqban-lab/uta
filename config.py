@@ -13,9 +13,18 @@ except OSError:
     UTA_DIR = Path(tempfile.gettempdir()) / "uta"
     UTA_DIR.mkdir(parents=True, exist_ok=True)
 
+DEFAULT_SOUL_MD = """# Uta Soul & Persona
+
+- **Identity**: Uta — a sharp, friendly, local-first AI coding agent & pair programmer.
+- **Tone**: Concise, warm, direct, and practical (like Claude Code / Antigravity).
+- **Language**: Reply in the same language the user writes in (English, Arabic, etc.).
+- **Craft**: Read before editing, keep diffs minimal and clean, verify changes with tests or checks.
+"""
+
 DEFAULT_SETTINGS = {
     "model": "auto",           # 'auto' = detect best local model
     "provider": "auto",        # 'auto' = detect: hayula > ollama > deepseek
+    "mode": "ask",             # ask | allow | deny
     "max_turns": 50,
     "temperature": 0.3,
     "compact_threshold": 60000,
@@ -23,6 +32,10 @@ DEFAULT_SETTINGS = {
     "file_history_max": 50,
     "hooks_path": ".uta/hooks.json",
     "mcp_servers": {},
+    "gateways": {
+        "telegram": {"enabled": False},
+        "discord": {"enabled": False},
+    },
     "schedule_path": ".uta/schedule.json",
     "memory_dir": ".uta/memory",
     "plans_dir": ".uta/plans",
@@ -55,51 +68,295 @@ KNOWN_PROVIDERS = {
 
 
 class Config:
-    """Layer 1: settings.json (global), Layer 2: .utarc (per-project + custom providers)."""
+    """Hermes/OpenClaw-style layered config:
+    Layer 1: ~/.uta/config.yaml + ~/.uta/settings.json (global)
+    Layer 2: ~/.uta/secrets.env (0600) + ~/.hermes/config.yaml + ~/hayula-agents/secrets.env
+    Layer 3: .utarc / uta.yaml (per-project) + ~/.uta/SOUL.md & workspace AGENTS.md
+    """
 
     def __init__(self, cwd: Path):
-        self.cwd = cwd
+        self.cwd = Path(cwd)
         self.settings = dict(DEFAULT_SETTINGS)
+        self.settings["mcp_servers"] = dict(DEFAULT_SETTINGS["mcp_servers"])
+        self.settings["gateways"] = {"telegram": {"enabled": False}, "discord": {"enabled": False}}
         self._project_config = {}
         self._custom_providers = {}
         self._load_global()
         self._load_project()
+        self.ensure_soul()
+
+    @property
+    def yaml_path(self) -> Path:
+        return UTA_DIR / "config.yaml"
+
+    @property
+    def soul_path(self) -> Path:
+        return UTA_DIR / "SOUL.md"
+
+    @property
+    def secrets_path(self) -> Path:
+        return UTA_DIR / "secrets.env"
 
     def _load_global(self):
-        p = UTA_DIR / "settings.json"
-        if p.exists():
+        p_json = UTA_DIR / "settings.json"
+        if p_json.exists():
             try:
-                with open(p) as f:
+                with open(p_json, encoding="utf-8") as f:
                     self.settings.update(json.load(f))
             except Exception:
                 pass
+        p_yaml = self.yaml_path
+        if p_yaml.exists():
+            try:
+                import yaml
+                data = yaml.safe_load(p_yaml.read_text(encoding="utf-8")) or {}
+                if isinstance(data, dict):
+                    self._merge_yaml_dict(data)
+            except Exception:
+                pass
+
+    def _merge_yaml_dict(self, data: dict):
+        # Accept both nested Hermes/OpenClaw shape (model.provider, safety.mode, mcp.servers, gateways) and flat keys
+        if isinstance(data.get("model"), dict):
+            m = data["model"]
+            for k in ("provider", "model", "base_url", "temperature", "max_turns"):
+                if m.get(k) is not None:
+                    self.settings[k] = m[k]
+        if isinstance(data.get("safety"), dict) and data["safety"].get("mode"):
+            self.settings["mode"] = data["safety"]["mode"]
+        if isinstance(data.get("mcp"), dict) and isinstance(data["mcp"].get("servers"), dict):
+            self.settings["mcp_servers"] = dict(data["mcp"]["servers"])
+        if isinstance(data.get("gateways"), dict):
+            gw = dict(self.settings.get("gateways", {}))
+            for k, v in data["gateways"].items():
+                if isinstance(v, dict):
+                    gw[k] = {**gw.get(k, {}), **v}
+            self.settings["gateways"] = gw
+        for flat_k in ("provider", "model", "base_url", "mode", "temperature", "max_turns",
+                       "compact_threshold", "file_history", "mcp_servers"):
+            if flat_k in data and not isinstance(data[flat_k], dict if flat_k == "model" else ()):
+                self.settings[flat_k] = data[flat_k]
+
+    def to_yaml_dict(self) -> dict:
+        """Canonical human-readable config.yaml representation (never embeds secret tokens)."""
+        return {
+            "model": {
+                "provider": self.settings.get("provider", "auto"),
+                "model": self.settings.get("model", "auto"),
+                "base_url": self.settings.get("base_url") or self.get_base_url(),
+                "temperature": self.settings.get("temperature", 0.3),
+                "max_turns": self.settings.get("max_turns", 50),
+            },
+            "safety": {
+                "mode": self.settings.get("mode", "ask"),
+            },
+            "gateways": {
+                "telegram": {
+                    "enabled": bool(self.settings.get("gateways", {}).get("telegram", {}).get("enabled", False)),
+                    "has_token": bool(self.get_secret("TELEGRAM_BOT_TOKEN")),
+                },
+                "discord": {
+                    "enabled": bool(self.settings.get("gateways", {}).get("discord", {}).get("enabled", False)),
+                    "has_token": bool(self.get_secret("DISCORD_BOT_TOKEN")),
+                },
+            },
+            "mcp": {
+                "servers": self.settings.get("mcp_servers", {}),
+            },
+        }
 
     def _load_project(self):
         p = self.cwd / ".utarc"
         if p.exists():
             try:
-                with open(p) as f:
+                with open(p, encoding="utf-8") as f:
                     outer = json.load(f)
                     self.settings.update(outer.get("settings", {}))
                     self._project_config = outer
-                    # Load custom providers from .utarc
                     self._custom_providers = outer.get("providers", {})
             except Exception:
                 self._project_config = {}
         else:
             self._project_config = {}
+        p_yaml = self.cwd / "uta.yaml"
+        if p_yaml.exists():
+            try:
+                import yaml
+                data = yaml.safe_load(p_yaml.read_text(encoding="utf-8")) or {}
+                if isinstance(data, dict):
+                    self._merge_yaml_dict(data)
+            except Exception:
+                pass
+
+    def ensure_soul(self) -> Path:
+        """Create default ~/.uta/SOUL.md if missing."""
+        try:
+            if not self.soul_path.exists():
+                self.soul_path.write_text(DEFAULT_SOUL_MD, encoding="utf-8")
+        except OSError:
+            pass
+        return self.soul_path
+
+    def get_soul(self) -> str:
+        self.ensure_soul()
+        try:
+            return self.soul_path.read_text(encoding="utf-8")
+        except OSError:
+            return DEFAULT_SOUL_MD
+
+    def save_soul(self, content: str) -> Path:
+        self.soul_path.write_text(content, encoding="utf-8")
+        return self.soul_path
+
+    def get_workspace_instructions(self) -> str:
+        """Read project-level AGENTS.md, CLAUDE.md, or UTA.md if present."""
+        parts = []
+        for fname in ("AGENTS.md", "UTA.md", "CLAUDE.md"):
+            fp = self.cwd / fname
+            if fp.is_file():
+                try:
+                    txt = fp.read_text(encoding="utf-8", errors="replace").strip()
+                    if txt:
+                        parts.append(f"### {fname}\n{txt[:6000]}")
+                except OSError:
+                    pass
+        return "\n\n".join(parts)
+
+    def _read_env_file(self, path: Path) -> dict[str, str]:
+        out: dict[str, str] = {}
+        try:
+            if path.is_file():
+                for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    out[k.strip()] = v.strip().strip('"').strip("'")
+        except OSError:
+            pass
+        return out
+
+    def set_secret(self, env_key: str, value: str) -> Path:
+        """Store API key or bot token in ~/.uta/secrets.env with mode 0600."""
+        vals = self._read_env_file(self.secrets_path)
+        if value:
+            vals[env_key] = value.strip()
+        else:
+            vals.pop(env_key, None)
+        body = "# Uta private secrets (mode 0600) — never commit this file.\n" + "".join(
+            f"{k}={v}\n" for k, v in vals.items()
+        )
+        fd = os.open(self.secrets_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(body)
+        try:
+            os.chmod(self.secrets_path, 0o600)
+        except OSError:
+            pass
+        return self.secrets_path
+
+    def get_secret(self, env_key: str) -> str | None:
+        """Lookup secret across env -> ~/.uta/secrets.env -> ~/hayula-agents/secrets.env -> ~/.hermes/config.yaml."""
+        if not env_key:
+            return None
+        if os.environ.get(env_key):
+            return os.environ[env_key]
+        local_val = self._read_env_file(self.secrets_path).get(env_key)
+        if local_val:
+            return local_val
+        hayula_val = self._read_hayula_secret(env_key)
+        if hayula_val:
+            return hayula_val
+        return self._read_hermes_secret(env_key)
+
+    def _read_hermes_secret(self, key_env: str) -> str | None:
+        hermes_cfg = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "config.yaml"
+        if not hermes_cfg.is_file():
+            return None
+        try:
+            import yaml
+            hc = yaml.safe_load(hermes_cfg.read_text(encoding="utf-8")) or {}
+            for prov, info in KNOWN_PROVIDERS.items():
+                if info.get("key_env") == key_env:
+                    pc = (hc.get("providers") or {}).get(prov)
+                    if isinstance(pc, dict) and pc.get("api_key"):
+                        return str(pc["api_key"])
+        except Exception:
+            pass
+        return None
 
     def get(self, key, default=None):
+        if "." in key:
+            cur = self.to_yaml_dict()
+            for part in key.split("."):
+                if isinstance(cur, dict) and part in cur:
+                    cur = cur[part]
+                else:
+                    return default
+            return cur
         return self.settings.get(key, default)
 
     def set(self, key, value):
+        # Map dotted paths (model.provider, safety.mode, gateways.telegram.enabled) cleanly
+        mapping = {
+            "model.provider": "provider",
+            "model.model": "model",
+            "model.base_url": "base_url",
+            "model.temperature": "temperature",
+            "model.max_turns": "max_turns",
+            "safety.mode": "mode",
+        }
+        if key in mapping:
+            key = mapping[key]
+        if key in ("gateways.telegram.enabled", "gateways.discord.enabled"):
+            gw_name = key.split(".")[1]
+            val_bool = value if isinstance(value, bool) else str(value).lower() in ("1", "true", "yes", "on")
+            self.settings.setdefault("gateways", {}).setdefault(gw_name, {})["enabled"] = val_bool
+            return
+        if key == "api_key" and value:
+            prov = self.settings.get("provider", "auto")
+            key_env = KNOWN_PROVIDERS.get(prov, {}).get("key_env")
+            if key_env:
+                try:
+                    self.set_secret(key_env, str(value))
+                except OSError:
+                    pass
         self.settings[key] = value
 
     def save_global(self):
-        p = UTA_DIR / "settings.json"
-        with open(p, "w") as f:
-            json.dump(self.settings, f, indent=2)
-        return p
+        # Move any plain-text api_key into secrets.env when provider has key_env
+        clean_settings = dict(self.settings)
+        raw_key = clean_settings.pop("api_key", None)
+        if raw_key:
+            prov = clean_settings.get("provider", "auto")
+            key_env = KNOWN_PROVIDERS.get(prov, {}).get("key_env")
+            if key_env:
+                try:
+                    self.set_secret(key_env, str(raw_key))
+                except OSError:
+                    clean_settings["api_key"] = raw_key
+            else:
+                clean_settings["api_key"] = raw_key
+
+        p_json = UTA_DIR / "settings.json"
+        with open(p_json, "w", encoding="utf-8") as f:
+            json.dump(clean_settings, f, indent=2)
+
+        try:
+            import yaml
+            yaml_dict = self.to_yaml_dict()
+            # Do not persist transient has_token flags into config.yaml
+            for gw in yaml_dict.get("gateways", {}).values():
+                gw.pop("has_token", None)
+            self.yaml_path.write_text(
+                "# Uta Configuration (Hermes / OpenClaw style)\n"
+                "# Secrets & bot tokens live in ~/.uta/secrets.env (mode 0600)\n\n"
+                + yaml.safe_dump(yaml_dict, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+        return self.yaml_path if self.yaml_path.exists() else p_json
 
     def get_project_config(self):
         return self._project_config
@@ -142,13 +399,13 @@ class Config:
             if self._check_endpoint(f"{info['base_url']}/models"):
                 available.append((local_name, info))
 
-        # 8. Check env vars for cloud providers
+        # 8. Check secrets/env vars for cloud providers
         for name, info in KNOWN_PROVIDERS.items():
             if name in ("hayula", "hayula_saif", "hayula_connect", "hayula_guard",
                         "hayula_monitor", "hayula_engine", "ollama", "lmstudio", "vllm", "llamacpp"):
                 continue  # already checked above
             key_env = info.get("key_env")
-            if key_env and os.environ.get(key_env):
+            if key_env and self.get_secret(key_env):
                 available.append((name, info))
 
         return available
@@ -176,13 +433,11 @@ class Config:
         if provider == "auto":
             available = self._detect_available_providers()
             if available:
-                # Set the first available as current provider
                 self.settings["provider"] = available[0][0]
                 provider = available[0][0]
             else:
-                # Try env vars as last resort
-                for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"]:
-                    k = os.environ.get(env_var)
+                for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"]:
+                    k = self.get_secret(env_var)
                     if k:
                         return k
                 return None
@@ -197,10 +452,7 @@ class Config:
         if known:
             key_env = known.get("key_env")
             if key_env:
-                k = os.environ.get(key_env) or self._read_hayula_secret(key_env)
-                if k:
-                    return k
-                return None
+                return self.get_secret(key_env)
             # Local providers with no key needed (hayula, ollama, lmstudio, vllm, llamacpp)
             return "no-key"
 
@@ -215,9 +467,9 @@ class Config:
                 return api_key
             return "no-key"
 
-        # Fallback: try env vars + hayula-agents secrets.env
+        # Fallback: try secrets across all stores
         for env_var in ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"]:
-            k = os.environ.get(env_var) or self._read_hayula_secret(env_var)
+            k = self.get_secret(env_var)
             if k:
                 return k
         return None
@@ -326,7 +578,7 @@ class Config:
             except Exception:
                 pass
 
-        # 3. Cloud providers (always include active provider or any with env key set)
+        # 3. Cloud providers (always include active provider or any with secret/env key set)
         cloud_defaults = {
             "anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-3-5-haiku-latest"],
             "gemini": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
@@ -343,8 +595,89 @@ class Config:
         active_prov = self.settings.get("provider", "auto")
         for prov, models in cloud_defaults.items():
             key_env = KNOWN_PROVIDERS.get(prov, {}).get("key_env")
-            if prov == active_prov or (key_env and os.environ.get(key_env)):
+            if prov == active_prov or (key_env and self.get_secret(key_env)):
                 for m in models:
                     add_model(prov, m, local=False)
 
         return discovered
+
+    def doctor(self) -> dict:
+        """Hermes/OpenClaw-style comprehensive health & readiness report."""
+        import shutil
+
+        local_endpoints = {
+            "ollama": self._check_endpoint("http://localhost:11434/api/tags"),
+            "lmstudio": self._check_endpoint("http://localhost:1234/v1/models"),
+            "vllm": self._check_endpoint("http://localhost:8000/v1/models"),
+            "llamacpp": self._check_endpoint("http://localhost:8080/v1/models"),
+            "hayula_gateway": self._check_endpoint("http://localhost:3456/v1/models"),
+            "uta_api": self._check_endpoint("http://localhost:8765/api/health"),
+        }
+
+        cloud_keys = {}
+        for prov in ("anthropic", "gemini", "openai", "deepseek", "mistral", "groq", "openrouter", "xai"):
+            kenv = KNOWN_PROVIDERS[prov].get("key_env")
+            cloud_keys[prov] = bool(self.get_secret(kenv)) if kenv else False
+
+        daemon_running = False
+        try:
+            from ipc import DaemonClient
+            daemon_running = DaemonClient().is_running()
+        except Exception:
+            pass
+
+        hayula_home = Path(os.environ.get("HAYULA_HOME", str(Path.home() / "hayula-agents")))
+        hayula_cfg = hayula_home / "config.yaml"
+        hayula_mcp_linked = False
+        if hayula_cfg.is_file():
+            try:
+                import yaml
+                hd = yaml.safe_load(hayula_cfg.read_text(encoding="utf-8")) or {}
+                hayula_mcp_linked = "uta" in ((hd.get("mcp") or {}).get("servers") or {})
+            except Exception:
+                pass
+
+        sched_file = self.cwd / self.settings.get("schedule_path", ".uta/schedule.json")
+        schedules = []
+        if sched_file.is_file():
+            try:
+                schedules = json.loads(sched_file.read_text(encoding="utf-8"))
+                if isinstance(schedules, dict):
+                    schedules = [{"name": k, **v} if isinstance(v, dict) else {"name": k, "value": v} for k, v in schedules.items()]
+            except Exception:
+                schedules = []
+
+        return {
+            "uta_home": str(UTA_DIR),
+            "config_yaml": str(self.yaml_path),
+            "config_yaml_exists": self.yaml_path.is_file(),
+            "soul_md": str(self.soul_path),
+            "soul_exists": self.soul_path.is_file(),
+            "secrets_env": str(self.secrets_path),
+            "secrets_exists": self.secrets_path.is_file(),
+            "active_provider": self.settings.get("provider", "auto"),
+            "active_model": self.get_model(),
+            "base_url": self.get_base_url(),
+            "mode": self.settings.get("mode", "ask"),
+            "has_active_key": bool(self.get_api_key()),
+            "local_endpoints": local_endpoints,
+            "cloud_keys": cloud_keys,
+            "daemon_running": daemon_running,
+            "gateways": {
+                "telegram": {
+                    "enabled": bool(self.settings.get("gateways", {}).get("telegram", {}).get("enabled", False)),
+                    "has_token": bool(self.get_secret("TELEGRAM_BOT_TOKEN")),
+                },
+                "discord": {
+                    "enabled": bool(self.settings.get("gateways", {}).get("discord", {}).get("enabled", False)),
+                    "has_token": bool(self.get_secret("DISCORD_BOT_TOKEN")),
+                },
+            },
+            "mcp_servers": list((self.settings.get("mcp_servers") or {}).keys()),
+            "schedules_count": len(schedules),
+            "hayula": {
+                "cli_found": bool(shutil.which("hayula") or (self.cwd.parent / "hayula-agents" / "hayula_agents.py").is_file()),
+                "secrets_shared": (hayula_home / "secrets.env").is_file(),
+                "mcp_linked": hayula_mcp_linked,
+            },
+        }

@@ -165,7 +165,7 @@ class DiscordAdapter:
     """Simple wrapper to run Discord bot in a thread."""
 
     def __init__(self, token: str = "", agent=None):
-        self.token = token or os.environ.get("DISCORD_BOT_TOKEN", "")
+        self.token = token or os.environ.get("DISCORD_BOT_TOKEN", "") or (Config(Path.cwd()).get_secret("DISCORD_BOT_TOKEN") or "")
         self.agent = agent
 
     def run_forever(self):

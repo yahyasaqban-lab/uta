@@ -13,6 +13,7 @@ import DiffViewer from './components/DiffViewer.jsx'
 import CommandPalette from './components/CommandPalette.jsx'
 import QuickOpen from './components/QuickOpen.jsx'
 import ContextMenu from './components/ContextMenu.jsx'
+import GatewayHub from './components/GatewayHub.jsx'
 import {
   fetchFileTree, readFile, writeFile, getIcon, getLang,
   fetchHealth, fetchConfig, updateConfig, fetchModels, resetChat,
@@ -607,6 +608,18 @@ export default function App() {
         return <SearchPanel onOpenFile={openFile} />
       case 'git':
         return <GitPanel onShowDiff={handleShowDiff} />
+      case 'hub':
+        return (
+          <GatewayHub
+            onConfigUpdated={(res) => {
+              if (res?.provider) setChatProvider(res.provider)
+              if (res?.model) {
+                setChatModel(res.model)
+                setStatus(s => ({ ...s, model: res.model }))
+              }
+            }}
+          />
+        )
       case 'chat':
         return (
           <ChatPanel

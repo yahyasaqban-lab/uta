@@ -265,21 +265,45 @@ curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/uta/main/install.sh
 # Launch chatty interactive AI CLI (with ASCII welcome & live / commands)
 uta
 
-# Configure local or cloud provider, model & API key
+# Arrow-key onboarding wizard (provider, model, 0600 secrets.env, Telegram/Discord gateways)
 uta setup
+
+# Health & readiness report (local LLMs, cloud keys, daemon, gateways, MCP, Hayula)
+uta doctor
 
 # Run a one-shot task
 uta "Fix all bugs in main.py"
 
 # Short subcommands (no -- needed)
-uta web         # Web IDE (http://localhost:3000) + API (:8765)
+uta web         # Web IDE + 🌐 Gateway Hub (http://localhost:3000) + API (:8765)
 uta api         # Unified API + OpenAI-compatible /v1 proxy (:8765)
 uta tui         # Cursor-style Terminal UI
 uta mcp         # Stdio MCP server for Claude / Cursor / Antigravity / Hayula
+uta config      # View/manage ~/.uta/config.yaml & ~/.uta/SOUL.md
+uta doctor      # Full system & LLM health check
 uta integrate   # Connect Uta's 22 MCP tools directly into Hayula Agents
 uta models      # List discovered local & cloud models
 uta menu        # Classic arrow-key launcher menu
 ```
+
+---
+
+## 🧬 Hermes & OpenClaw-Style Config, `SOUL.md` & Gateway Hub
+
+Uta uses a clean, human-readable configuration & identity layout (compatible with **Hermes Agent**, **OpenClaw**, and **Hayula Agents**):
+
+- **`~/.uta/config.yaml`** — human-readable YAML config (`model`, `safety`, `gateways`, `mcp.servers`). Never stores raw secrets.
+- **`~/.uta/secrets.env` (`0600`)** — private API keys & bot tokens (`TELEGRAM_BOT_TOKEN`, `DISCORD_BOT_TOKEN`, cloud keys), with automatic fallback to `~/hayula-agents/secrets.env` and `~/.hermes/config.yaml`.
+- **`~/.uta/SOUL.md` & project `AGENTS.md` / `UTA.md` / `CLAUDE.md`** — markdown persona & workspace rules automatically injected into the agent's system prompt.
+- **`uta config` & `uta doctor`** — inspect or update settings from the CLI:
+  ```bash
+  uta config                       # print ~/.uta/config.yaml
+  uta config set model.provider ollama
+  uta config set DEEPSEEK_API_KEY sk-...   # stored in ~/.uta/secrets.env (0600)
+  uta config soul                  # view ~/.uta/SOUL.md (or `uta config soul edit`)
+  uta doctor                       # live health report across LLMs, keys, bots & MCP
+  ```
+- **🌐 Gateway Hub in `uta web`** — click the **🌐** icon in the Web IDE activity bar to toggle **Telegram/Discord gateways**, add/remove **MCP servers**, link **Hayula Agents** in one click, edit **`SOUL.md`** & **`config.yaml`** live, and view the **Doctor** dashboard.
 
 ---
 
@@ -310,10 +334,13 @@ Run `uta` with no arguments to open the conversational AI CLI with the ASCII wel
   ╚██████╔╝   ██║   ██║  ██║
    ╚═════╝    ╚═╝   ╚═╝  ╚═╝
   Hey! I'm Uta (ollama/qwen3:32b) — project
-  Ask me anything, or tell me what to build. Type /help for options.
+  Ask me anything, or tell me what to build. Type / for commands.
 
 ❯ /
-  ▶ /setup      Configure provider, model & API key
+  ▶ /setup      Onboarding wizard (provider, model, keys, gateways)
+    /doctor     Health check (LLMs, keys, gateways, MCP, Hayula)
+    /config     View ~/.uta/config.yaml settings
+    /soul       View or customize ~/.uta/SOUL.md persona
     /models     List available local & cloud models
     /model      Switch active model
     /tools      List registered agent tools
@@ -332,9 +359,11 @@ Run `uta` with no arguments to open the conversational AI CLI with the ASCII wel
 ```bash
 uta                        Interactive conversational AI CLI
 uta <task>                 Run a one-shot task
-uta setup                  Interactive provider, model & API key setup
+uta setup                  Arrow-key onboarding wizard (provider, model, keys, gateways)
+uta doctor                 Health & readiness check across LLMs, keys, bots & MCP
+uta config [get|set|soul]  Manage ~/.uta/config.yaml, secrets.env & SOUL.md
 uta models                 List discovered local & cloud models
-uta web                    Start Web GUI + API server
+uta web                    Start Web GUI (with 🌐 Gateway Hub) + API server
 uta api                    Start API server + /v1 OpenAI proxy (:8765)
 uta tui                    Terminal UI (Cursor-style IDE)
 uta mcp                    Run as stdio MCP server (22 tools)

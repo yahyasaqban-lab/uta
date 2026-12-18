@@ -315,6 +315,149 @@ async def daemon_status():
     return {"daemon": False}
 
 
+class SoulUpdateRequest(BaseModel):
+    content: str
+
+
+class YamlUpdateRequest(BaseModel):
+    content: str
+
+
+class GatewayUpdateRequest(BaseModel):
+    telegram_enabled: Optional[bool] = None
+    telegram_token: Optional[str] = None
+    discord_enabled: Optional[bool] = None
+    discord_token: Optional[str] = None
+
+
+class MCPServerAddRequest(BaseModel):
+    name: str
+    command: str
+    args: list[str] = []
+
+
+@app.get("/api/doctor")
+async def get_doctor():
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    return cfg.doctor()
+
+
+@app.get("/api/soul")
+async def get_soul():
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    return {"path": str(cfg.soul_path), "content": cfg.get_soul()}
+
+
+@app.post("/api/soul")
+async def update_soul(req: SoulUpdateRequest):
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    p = cfg.save_soul(req.content)
+    return {"status": "saved", "path": str(p)}
+
+
+@app.get("/api/config/yaml")
+async def get_config_yaml():
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    import yaml
+    if not cfg.yaml_path.exists():
+        try:
+            cfg.save_global()
+        except OSError:
+            pass
+    text = cfg.yaml_path.read_text(encoding="utf-8") if cfg.yaml_path.exists() else yaml.safe_dump(cfg.to_yaml_dict(), sort_keys=False, allow_unicode=True)
+    return {"path": str(cfg.yaml_path), "content": text}
+
+
+@app.post("/api/config/yaml")
+async def save_config_yaml(req: YamlUpdateRequest):
+    if not cfg or not agent:
+        raise HTTPException(503, "Server not ready")
+    import yaml
+    try:
+        parsed = yaml.safe_load(req.content) or {}
+        if not isinstance(parsed, dict):
+            raise ValueError("YAML root must be a mapping")
+    except Exception as e:
+        raise HTTPException(400, f"Invalid YAML: {e}")
+    cfg._merge_yaml_dict(parsed)
+    cfg.save_global()
+    agent.set_model(cfg.get("model"), cfg.get("provider"))
+    agent.perm.mode = cfg.get("mode", agent.perm.mode)
+    return {"status": "saved", "path": str(cfg.yaml_path), "model": agent.model, "provider": agent.provider}
+
+
+@app.get("/api/gateways")
+async def get_gateways():
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    rep = cfg.doctor()
+    return {
+        "gateways": rep["gateways"],
+        "daemon_running": rep["daemon_running"],
+        "mcp_servers": cfg.get("mcp_servers", {}),
+        "schedules_count": rep["schedules_count"],
+        "hayula": rep["hayula"],
+    }
+
+
+@app.post("/api/gateways")
+async def update_gateways(req: GatewayUpdateRequest):
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    if req.telegram_enabled is not None:
+        cfg.set("gateways.telegram.enabled", req.telegram_enabled)
+    if req.telegram_token:
+        cfg.set_secret("TELEGRAM_BOT_TOKEN", req.telegram_token.strip())
+    if req.discord_enabled is not None:
+        cfg.set("gateways.discord.enabled", req.discord_enabled)
+    if req.discord_token:
+        cfg.set_secret("DISCORD_BOT_TOKEN", req.discord_token.strip())
+    cfg.save_global()
+    return await get_gateways()
+
+
+@app.post("/api/mcp/add")
+async def add_mcp_server(req: MCPServerAddRequest):
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    servers = dict(cfg.get("mcp_servers", {}))
+    servers[req.name.strip()] = {"command": req.command.strip(), "args": req.args}
+    cfg.set("mcp_servers", servers)
+    cfg.save_global()
+    return {"status": "added", "mcp_servers": servers}
+
+
+@app.post("/api/mcp/remove")
+async def remove_mcp_server(payload: dict):
+    if not cfg:
+        raise HTTPException(503, "Server not ready")
+    name = str(payload.get("name", "")).strip()
+    servers = dict(cfg.get("mcp_servers", {}))
+    servers.pop(name, None)
+    cfg.set("mcp_servers", servers)
+    cfg.save_global()
+    return {"status": "removed", "mcp_servers": servers}
+
+
+@app.post("/api/hayula/integrate")
+async def integrate_hayula_api():
+    import yaml
+    hayula_home = Path(os.environ.get("HAYULA_HOME", str(Path.home() / "hayula-agents")))
+    hayula_home.mkdir(parents=True, exist_ok=True)
+    cfg_file = hayula_home / "config.yaml"
+    data = yaml.safe_load(cfg_file.read_text(encoding="utf-8")) or {} if cfg_file.exists() else {}
+    data.setdefault("mcp", {}).setdefault("servers", {})["uta"] = {
+        "command": sys.executable,
+        "args": [str(UTA_DIR / "mcp_server.py"), "--cwd", str(cwd), "--mode", "allow"],
+    }
+    cfg_file.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return {"status": "linked", "path": str(cfg_file)}
+
+
 @app.get("/v1/models")
 async def openai_list_models():
     models = cfg.list_available_models() if cfg else []
