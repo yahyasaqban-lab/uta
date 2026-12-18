@@ -34,26 +34,26 @@ jobs:
           pip install openai requests 2>/dev/null || true
       - name: Import check
         run: |
-          python3 -c "
-import sys, json
-sys.path.insert(0, '.')
-from config import Config
-from pathlib import Path
-cfg = Config(Path('.'))
-print(f'✅ Config loads OK')
-print(f'   Default provider: {cfg.get(\"provider\", \"auto\")}')
-print(f'   Default model: {cfg.get(\"model\", \"auto\")}')
-"
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, '.')
+          from config import Config
+          from pathlib import Path
+          cfg = Config(Path('.'))
+          print('✅ Config loads OK')
+          print(f"   Default provider: {cfg.get('provider', 'auto')}")
+          print(f"   Default model: {cfg.get('model', 'auto')}")
+          PY
       - name: Module import test
         run: |
-          python3 -c "
-import sys, json
-sys.path.insert(0, '.')
-from tools import ToolRegistry
-from hooks import HookRunner
-from memory import Memory
-print('✅ All core modules import OK')
-"
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, '.')
+          from tools import ToolRegistry
+          from hooks import HookRunner
+          from memory import Memory
+          print('✅ All core modules import OK')
+          PY
 
   build:
     runs-on: ubuntu-latest
