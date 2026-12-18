@@ -791,6 +791,7 @@ def main():
         rep = cfg_obj.doctor()
         ok = lambda b: "\x1b[32m● online\x1b[0m" if b else "\x1b[90m○ offline\x1b[0m"
         yes = lambda b: "\x1b[32m✓ set\x1b[0m" if b else "\x1b[90m—\x1b[0m"
+        mark = lambda b, off="·": "\x1b[32m✓\x1b[0m" if b else f"\x1b[90m{off}\x1b[0m"
         print("\n\x1b[1;36m🩺 Uta Doctor — Health & Readiness Report\x1b[0m")
         print(f"  \x1b[90m{'─' * 56}\x1b[0m")
         print(f"  \x1b[1mConfig & Identity\x1b[0m")
@@ -805,7 +806,7 @@ def main():
             print(f"    {name:<16}: {ok(alive)}")
         print(f"\n  \x1b[1mCloud Provider Keys\x1b[0m \x1b[90m(env + ~/.uta/secrets.env + Hayula + Hermes)\x1b[0m")
         keys_line = "  ".join(
-            f"{p}:{'\x1b[32m✓\x1b[0m' if has else '\x1b[90m·\x1b[0m'}"
+            f"{p}:{mark(has)}"
             for p, has in rep["cloud_keys"].items()
         )
         print(f"    {keys_line}")
@@ -818,7 +819,7 @@ def main():
         print(f"    Discord Bot   : {'enabled' if dc['enabled'] else 'disabled'} (token: {yes(dc['has_token'])})")
         print(f"    MCP Servers   : {', '.join(rep['mcp_servers']) if rep['mcp_servers'] else 'none configured'}")
         print(f"    Cron Jobs     : {rep['schedules_count']}")
-        print(f"    Hayula Agents : CLI={'\x1b[32m✓\x1b[0m' if hy['cli_found'] else '\x1b[90m·\x1b[0m'}  SharedSecrets={'\x1b[32m✓\x1b[0m' if hy['secrets_shared'] else '\x1b[90m·\x1b[0m'}  MCP-Bridge={'\x1b[32m✓\x1b[0m' if hy['mcp_linked'] else '\x1b[90m· (run `uta integrate`)\x1b[0m'}")
+        print(f"    Hayula Agents : CLI={mark(hy['cli_found'])}  SharedSecrets={mark(hy['secrets_shared'])}  MCP-Bridge={mark(hy['mcp_linked'], '· (run `uta integrate`)')}")
         print()
 
     def _handle_config_cli(cfg_obj, subargs: list[str]):
