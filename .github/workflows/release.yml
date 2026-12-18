@@ -63,7 +63,7 @@ jobs:
         run: |
           mkdir -p out
           find src-tauri/target -path '*/release/bundle/*' -type f \
-            \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) \
+            -name 'Uta*' \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) \
             -exec cp {} out/ \;
           ls -la out
           test -n "$(ls -A out)"
@@ -84,7 +84,9 @@ jobs:
           node-version: '20'
       - name: Package VS Code Extension
         working-directory: vscode-extension
-        run: npx -y @vscode/vsce package
+        run: |
+          rm -f ./*.vsix  # drop vsix files committed in the repo
+          npx -y @vscode/vsce package
       - uses: actions/upload-artifact@v4
         with:
           name: uta-vscode-extension

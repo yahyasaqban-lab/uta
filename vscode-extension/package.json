@@ -2,7 +2,7 @@
   "name": "uta-ai",
   "displayName": "Uta AI Coding Assistant",
   "description": "AI-powered coding assistant — chat, edit, refactor, debug",
-  "version": "7.0.0",
+  "version": "7.2.0",
   "publisher": "uta",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Chat", "Programming Languages", "Other"],
