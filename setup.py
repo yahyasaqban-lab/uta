@@ -79,7 +79,7 @@ def build_tauri():
             target_bundles = ["msi", "nsis"]
     
     bundle_arg = f"--bundles {','.join(target_bundles)}" if target_bundles else ""
-    run(f"npx tauri build {bundle_arg}", cwd=ROOT)
+    run(f"npx -y @tauri-apps/cli@^2 build {bundle_arg}", cwd=ROOT)
     
     # Copy artifacts to dist/
     bundle_dir = SRC_TAURI / "target/release/bundle"
@@ -169,10 +169,10 @@ def dev():
         run("npm run dev", cwd=WEB)
     
     def run_tauri_dev():
-        run("npx tauri dev", cwd=ROOT)
+        run("npx -y @tauri-apps/cli@^2 dev", cwd=ROOT)
     
     print("  Starting Tauri dev (web + Rust + hot reload)...")
-    run("npx tauri dev", cwd=ROOT)
+    run("npx -y @tauri-apps/cli@^2 dev", cwd=ROOT)
 
 def clean():
     banner("Cleaning Build Artifacts")

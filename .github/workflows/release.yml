@@ -5,6 +5,16 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and publish (e.g. v7.2.0)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
   build-desktop:
@@ -13,51 +23,93 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            target: dmg
-          - os: ubuntu-latest
-            target: deb
+            name: macos
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin --bundles dmg
+          - os: ubuntu-22.04
+            name: linux
+            rust_targets: ''
+            args: --bundles deb,rpm,appimage
           - os: windows-latest
-            target: msi
+            name: windows
+            rust_targets: ''
+            args: --bundles msi,nsis
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - name: Install Linux Tauri deps
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - name: Build Web Frontend
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev rpm
+      - name: Install web frontend deps
+        working-directory: web
+        run: npm ci || npm install
+      - name: Build Tauri bundles
+        run: npx -y @tauri-apps/cli@^2 build ${{ matrix.args }}
+      - name: Collect installers
+        shell: bash
         run: |
-          cd web
-          npm ci || npm install
-          npm run build
-      - name: Build Tauri Bundle
-        run: python3 setup.py ${{ matrix.target }}
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v4
+          mkdir -p out
+          find src-tauri/target -path '*/release/bundle/*' -type f \
+            \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) \
+            -exec cp {} out/ \;
+          ls -la out
+          test -n "$(ls -A out)"
+      - uses: actions/upload-artifact@v4
         with:
-          name: uta-${{ matrix.target }}-${{ matrix.os }}
-          path: dist/*
+          name: uta-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
 
   build-vsix:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
       - name: Package VS Code Extension
-        run: |
-          cd vscode-extension
-          npx -y @vscode/vsce package
+        working-directory: vscode-extension
+        run: npx -y @vscode/vsce package
       - uses: actions/upload-artifact@v4
         with:
           name: uta-vscode-extension
           path: vscode-extension/*.vsix
+          if-no-files-found: error
+
+  publish:
+    needs: [build-desktop, build-vsix]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      # Default branch checkout (not the tag) so the latest install scripts ship
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Add install scripts and checksums
+        run: |
+          cp install.sh install.ps1 artifacts/
+          cd artifacts && sha256sum * > SHA256SUMS.txt && ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Uta ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+          files: artifacts/*

@@ -25,6 +25,35 @@ Built with ❤️ by [HayulaLab](https://hayula.xyz) — open-source AI lab.
 
 ---
 
+## ⚡ Install
+
+**CLI — one command**
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/uta/main/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/yahyasaqban-lab/uta/main/install.ps1 | iex
+```
+
+Then open a new terminal and run `uta`.
+
+**Desktop app** — download from the [latest release](https://github.com/yahyasaqban-lab/uta/releases/latest):
+
+| Platform | File |
+|----------|------|
+| macOS (Intel + Apple Silicon) | `Uta_<version>_universal.dmg` |
+| Windows | `Uta_<version>_x64-setup.exe` or `Uta_<version>_x64_en-US.msi` |
+| Linux | `.AppImage`, `.deb` (Debian/Ubuntu) or `.rpm` (Fedora/RHEL) |
+| VS Code | `uta-ai-hayula-<version>.vsix` |
+
+Every file is listed in `SHA256SUMS.txt` on the release.
+
+---
+
 ## 📝 Commands-as-Markdown (New in v7.1.0)
 
 Write commands as plain `.md` files with YAML frontmatter. Drop a file in `~/.uta/commands/` — it auto-registers as `/command-name`.
@@ -135,17 +164,16 @@ Uta runs on **Android** (APK) and **iOS** (coming soon) via [Tauri Mobile](https
 | Platform | Format | File |
 |----------|--------|------|
 | **Android** | `.apk` | Build from source — see below |
-| **Linux** | `.deb` | `dist/Uta_7.0.0_amd64.deb` |
-| **Linux** | `.rpm` | `dist/Uta-7.0.0-1.x86_64.rpm` |
-| **Windows** | `.msi` | Build via `python3 setup.py msi` |
-| **macOS** | `.dmg` | Build via `python3 setup.py dmg` |
+| **Linux** | `.deb` / `.rpm` / `.AppImage` | [Latest release](https://github.com/yahyasaqban-lab/uta/releases/latest) |
+| **Windows** | `.exe` / `.msi` | [Latest release](https://github.com/yahyasaqban-lab/uta/releases/latest) |
+| **macOS** | `.dmg` (universal) | [Latest release](https://github.com/yahyasaqban-lab/uta/releases/latest) |
 
 ```bash
 # Install on Android (sideload)
 # Build APK, transfer to phone, open the file
 
-# Install on Debian/Ubuntu
-sudo dpkg -i dist/Uta_7.0.0_amd64.deb
+# Install on Debian/Ubuntu (after downloading from Releases)
+sudo apt install ./Uta_*_amd64.deb
 
 # Or one-command build + install
 python3 setup.py install
@@ -324,7 +352,7 @@ Uta and **[Hayula Agents](https://github.com/yahyasaqban-lab/hayula-agents)** wo
 
 ## Interactive CLI (No Args)
 
-Run `uta` with no arguments to open the conversational AI CLI with the ASCII welcome banner and live `/` slash-command autocomplete (`↑↓` + `Tab` + `Enter`):
+Run `uta` with no arguments to open the conversational AI CLI. The header stays pinned at the top, the input box and status line stay pinned at the bottom, and the conversation scrolls in between:
 
 ```
   ██╗   ██╗████████╗ █████╗
@@ -335,22 +363,20 @@ Run `uta` with no arguments to open the conversational AI CLI with the ASCII wel
    ╚═════╝    ╚═╝   ╚═╝  ╚═╝
   Hey! I'm Uta (ollama/qwen3:32b) — project
   Ask me anything, or tell me what to build. Type / for commands.
+──────────────────────────────────────────────────────────────────
 
-❯ /
-  ▶ /setup      Onboarding wizard (provider, model, keys, gateways)
-    /doctor     Health check (LLMs, keys, gateways, MCP, Hayula)
-    /config     View ~/.uta/config.yaml settings
-    /soul       View or customize ~/.uta/SOUL.md persona
-    /models     List available local & cloud models
-    /model      Switch active model
-    /tools      List registered agent tools
-    /hayula     Delegate task to Hayula Agents
-    /integrate  Connect Uta MCP tools into Hayula Agents
-    /clear      Reset conversation history
-    /web        Launch Web IDE
-    /tui        Launch Terminal UI
-    /menu       Open arrow-key launcher menu
+❯ hi
+Hello! What are we building today?
+
+  ▶ /models      List available local & cloud models
+    /model       Switch active model
+╭────────────────────────────────────────────────────────────────╮
+│ ❯ /mo                                                          │
+╰────────────────────────────────────────────────────────────────╯
+  ollama/qwen3:32b · ~/project · / commands · ↑↓ history · ctrl+c quit
 ```
+
+Keys: `/` opens the command menu (`↑↓`, `Tab`, `Enter`), `↑↓` recalls history, `←→` / `Ctrl+A` / `Ctrl+E` move the cursor, `Ctrl+U` clears the line, `Ctrl+C` clears the line or quits. Set `UTA_CLASSIC=1` for the old line-by-line prompt.
 
 ---
 

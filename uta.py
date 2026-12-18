@@ -1017,7 +1017,6 @@ def main():
     else:
         from core import Agent
         ag = Agent(cwd=cwd, mode="allow" if a.interactive else mode, cfg=cfg)
-        _print_welcome(ag)
 
         _CLI_SLASH = [
             ("/setup", "Onboarding wizard (provider, model, keys, gateways)"),
@@ -1036,7 +1035,27 @@ def main():
             ("/help", "Show help"),
         ]
 
+        import cli_screen
+        screen = cli_screen.PinnedScreen(_CLI_SLASH) if cli_screen.supported() else None
+
+        def _titles():
+            title = f"({ag.provider}/{ag.model}) — {cwd.name}"
+            status = f"{ag.provider}/{ag.model} · {cwd} · / commands · ↑↓ history · ctrl+c quit"
+            return title, status
+
+        if screen:
+            t_title, t_status = _titles()
+            screen.start(t_title, "Ask me anything, or tell me what to build. Type / for commands.", t_status)
+        else:
+            _print_welcome(ag)
+
+        def _leave_screen():
+            if screen:
+                screen.stop()
+
         def _read_prompt() -> str:
+            if screen:
+                return screen.read()
             if not sys.stdin.isatty():
                 return input("\x1b[1;36m❯\x1b[0m ")
             import tty, termios
@@ -1124,12 +1143,15 @@ def main():
                 termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
         while True:
+            if screen and screen.active:
+                screen.set_title(*_titles())
             try:
                 t = _read_prompt().strip()
                 if not t:
                     continue
                 low = t.lower()
                 if low in ("quit", "exit", "q", "/exit", "/quit"):
+                    _leave_screen()
                     print("\x1b[90m👋 Bye!\x1b[0m")
                     break
                 if low in ("help", "/help"):
@@ -1196,13 +1218,16 @@ def main():
                     print(ag.tools.list_tools())
                     continue
                 if low == "/menu":
+                    _leave_screen()
                     _interactive_menu(cwd, UTA_DIR)
                     return
                 if low == "/web":
+                    _leave_screen()
                     a.web = True
                     _run_web_api(a, UTA_DIR, sys.executable)
                     return
                 if low == "/tui":
+                    _leave_screen()
                     from tui import UtaTUI
                     UtaTUI(cwd=cwd).run()
                     return
@@ -1229,7 +1254,8 @@ def main():
                             print()
                     elif et == "error":
                         print(f"\x1b[31m❌ {ev.get('message')}\x1b[0m")
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, EOFError):
+                _leave_screen()
                 print("\n\x1b[90m👋 Bye!\x1b[0m")
                 break
 
