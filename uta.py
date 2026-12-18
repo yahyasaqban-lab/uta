@@ -406,7 +406,7 @@ def main():
         serve_mcp(cwd, mode=mode)
         return
 
-    if a.integrate:
+    def _integrate_hayula() -> None:
         import yaml
         hayula_home = Path(os.environ.get("HAYULA_HOME", str(Path.home() / "hayula-agents")))
         hayula_home.mkdir(parents=True, exist_ok=True)
@@ -421,6 +421,9 @@ def main():
         cfg_file.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
         print(f"✅ Registered Uta MCP server (22 tools) in {cfg_file}")
         print("   Now `hayula` can use Uta's tools, and `hayula --provider uta` routes through Uta (:8765/v1)!")
+
+    if a.integrate:
+        _integrate_hayula()
         return
 
     # ── Daemon Commands ──
@@ -787,6 +790,8 @@ def main():
             ("/models", "List available local & cloud models"),
             ("/model ", "Switch active model"),
             ("/tools", "List registered agent tools"),
+            ("/hayula ", "Delegate task to Hayula Agents"),
+            ("/integrate", "Connect Uta MCP tools into Hayula Agents"),
             ("/clear", "Reset conversation history"),
             ("/web", "Launch Web IDE"),
             ("/tui", "Launch Terminal UI"),
@@ -895,11 +900,22 @@ def main():
                     print("  /models         List available local & cloud models")
                     print("  /model <name>   Switch model (e.g. /model qwen3:32b)")
                     print("  /tools          List registered tools")
+                    print("  /hayula <task>  Delegate task to Hayula Agents")
+                    print("  /integrate      Connect Uta MCP tools into Hayula Agents")
                     print("  /clear          Reset conversation history")
                     print("  /web            Launch Web IDE")
                     print("  /tui            Launch Terminal UI")
                     print("  /menu           Open arrow-key launcher menu")
                     print("  exit            Quit Uta")
+                    continue
+                if low == "/integrate":
+                    _integrate_hayula()
+                    continue
+                if low.startswith("/hayula "):
+                    htask = t[8:].strip()
+                    if htask:
+                        print(f"\x1b[36m🐉 Hayula Agents → {htask}\x1b[0m")
+                        print(ag.tools.call("hayula_run", task=htask))
                     continue
                 if low == "/clear":
                     ag.reset_history()

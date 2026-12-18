@@ -1,81 +1,65 @@
-# 🐉 UTA + Hayula IDE — التكامل الكامل
+# 🐉 UTA × Hayula Agents & Hayula IDE — التكامل الكامل
 
-## شنو سوينا؟
+يعمل **Uta** و **[Hayula Agents](https://github.com/yahyasaqban-lab/hayula-agents)** كلٌّ منهما بشكل مستقل تماماً، وعند وجودهما معاً يتكاملان تلقائياً بدون إعدادات معقدة.
 
-### 1️⃣ Hayula IDE يحصل UTA VSIX
-- حزمنا `uta-ai-hayula-7.1.0.vsix` — امتداد VS Code يجيب الـ 4 أوامر لـ Hayula IDE
-- يدعم **مزودين**:
-  - 🟢 **Uta API** (`:8765`) — للـ DeepSeek/Gemini
-  - 🔵 **Hayula Gateway** (`:3456`) — للـ SAIF/Averroes/Ollama
-- اختصار: `Cmd+Alt+U` يفتح Chat، `Cmd+Alt+E` يشرح كود
-- في IDE: `Uta: Switch AI Provider` عشان تبدل بينهم
+---
 
-### 2️⃣ UTA يشبك Hayula Gateway
-- ملف `.utarc` محدث — يضم مزود `hayula` يشاور على Gateway (:3456)
-- ويضم مزود `hayula_saif` للـ SAIF API (:8443)
-- **النظام الافتراضي:** Hayula Gateway
+## 1️⃣ التكامل الثنائي مع `hayula-agents`
 
-### 3️⃣ Hayula Skills MCP Bridge
-- سيرفر MCP: `plugins/hayula-skills/mcp-server.py`
-- 4 أدوات MCP جاهزة:
-  | الأداة | الوصف |
-  |--------|-------|
-  | 🐉 `hayula_security_audit` | تحليل أمني للكود |
-  | 🐉 `hayula_exploit_poc` | توليد PoC للثغرات |
-  | 🐉 `hayula_code_review` | مراجعة كود احترافية |
-  | 🐉 `hayula_arabic` | خدمات عربية (ترجمة/شرح/كتابة) |
-- أوامر UTA: `/hayula-audit`, `/hayula-review`, `/hayula-exploit`, `/hayula-arabic`
+### أ) ربط أدوات Uta (22 أداة برمجية) داخل Hayula عبر MCP
+أمر واحد يسجّل سيرفر MCP الخاص بـ Uta داخل `~/hayula-agents/config.yaml`:
 
-## التثبيت
-
-### في Hayula IDE:
 ```bash
-# من CLI (على M2):
-code --install-extension /path/to/uta-ai-hayula-7.1.0.vsix
+uta integrate
+# أو من داخل محادثة Uta التفاعلية:
+/integrate
 ```
 
-### في UTA:
+بذلك يحصل `hayula` فوراً على أدوات Uta الكاملة (`read`, `write`, `edit`, `bash`, `grep`, `glob`, `git_status`, `git_diff`, `lsp_diagnostics`, …).
+
+### ب) استخدام Uta كمزوّد ذكاء اصطناعي لـ Hayula (`--provider uta`)
+شغّل سيرفر Uta المحلي (`uta api` أو `uta web` على المنفذ `:8765`) ثم وجّه Hayula إليه:
+
 ```bash
-# MCP server يشتغل تلقائياً من config
-uta --mcp-start hayula-skills
-
-# أو تشغيل يدوي:
-python3 plugins/hayula-skills/mcp-server.py
-
-# الأوامر:
-/hayula-audit "SELECT * FROM users WHERE id = " + user_input
-/hayula-review "def foo(x): return x*2"
-/hayula-exploit SQLi --context "login form with POST"
-/hayula-arabic "machine learning" --mode explain
+uta api
+hayula --provider uta "افحص المشروع وأصلح الأخطاء البرمجية"
 ```
+كما يظهر خيار **`uta`** مباشرة في `hayula setup` ولوحة التحكم `hayula dashboard`.
 
-## الهندسة
+### ج) تفويض المهام من Uta إلى Hayula (`hayula_run` و `/hayula`)
+يستطيع Uta استدعاء `hayula-agents` لتنفيذ مهام البحث المتوازي (`--plan`) والمهام العربية والويب:
+
+```text
+❯ /hayula ابحث عن أحدث مكتبات بايثون لتحليل البيانات واكتب مقارنة
+```
+أو تلقائياً عبر أداة الوكيل المدمجة `hayula_run(task, plan=True)`.
+
+### د) مشاركة مفاتيح API تلقائياً
+يقرأ Uta المفاتيح المحفوظة في `~/hayula-agents/secrets.env` (أو `$HAYULA_HOME/secrets.env`) كخيار احتياطي تلقائي بدون الحاجة لإدخال المفاتيح مرتين.
+
+---
+
+## 2️⃣ تكامل Hayula IDE + امتداد VS Code / Chrome
+
+- **امتداد VS Code (`vscode-extension/uta-ai-hayula-7.1.0.vsix`)**: بث حي عبر WebSocket (`ws://localhost:8765/ws/chat-enhanced`)، بطاقات الأدوات والموافقات، وزر **Apply** لتطبيق التعديلات مباشرة في المحرر.
+  ```bash
+  code --install-extension vscode-extension/uta-ai-hayula-7.1.0.vsix
+  ```
+- **امتداد Chrome (`extension/`)**: لوحة جانبية متصلة بنفس محرك Uta المحلي.
+- **Hayula Gateway (`:3456`)**: مدعوم كمزوّد أصلي (`hayula`) داخل Uta لتشغيل نماذج Averroes / SAIF / Ollama.
+
+---
+
+## الهندسة المعمارية
 
 ```ascii
-                    ┌─────────────────────────┐
-                    │     Hayula IDE           │
-                    │  (VS Code Fork)          │
-                    │  + Twinny FIM            │
-                    │  + UTA VSIX              │
-                    └──────┬──────────────────┘
-                           │
-              ┌────────────┼────────────┐
-              ▼            ▼            ▼
-     ┌────────────┐ ┌────────────┐ ┌────────────┐
-     │ UTA API    │ │ Hayula     │ │ Hayula     │
-     │ :8765      │ │ Gateway    │ │ Skills MCP │
-     │ DeepSeek   │ │ :3456      │ │ Bridge     │
-     │ Gemini     │ │ SAIF       │ │ 🐉 4 tools │
-     └────────────┘ │ Averroes   │ └────────────┘
-                    │ Ollama     │
-                    └────────────┘
+         ┌──────────────────────┐        MCP (22 tools)       ┌──────────────────────┐
+         │      Uta Engine      │ ◄────────────────────────── │    Hayula Agents     │
+         │  CLI · TUI · Web IDE │ ──────────────────────────► │  Arabic-first Agent  │
+         │  VS Code · Chrome    │   hayula_run / /hayula      │  Plan Sub-Agents     │
+         │  http://:8765/v1     │ ◄────────────────────────── │  --provider uta      │
+         └──────────┬───────────┘      OpenAI /v1 proxy       └──────────┬───────────┘
+                    │                                                    │
+                    └──────────────────► secrets.env ◄───────────────────┘
+                                  (Ollama / Cloud / Hayula :3456)
 ```
-
-## الملفات
-
-| الملف | الموقع |
-|-------|--------|
-| UTA VSIX | `uta/vscode-extension/uta-ai-hayula-7.1.0.vsix` |
-| MCP Server | `uta/plugins/hayula-skills/mcp-server.py` |
-| Plugin Manifest | `uta/plugins/hayula-skills/plugin.json` |
-| UTA Config | `uta/.utarc` |

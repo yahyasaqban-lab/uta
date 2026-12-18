@@ -338,7 +338,7 @@ async def openai_chat_completions(payload: dict):
     if not user_text:
         raise HTTPException(400, "No user message found")
     req_model = payload.get("model")
-    if req_model and req_model != agent.model:
+    if req_model and req_model != "auto" and req_model != agent.model:
         agent.set_model(req_model)
 
     import time as _time

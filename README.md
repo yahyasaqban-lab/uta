@@ -272,13 +272,29 @@ uta setup
 uta "Fix all bugs in main.py"
 
 # Short subcommands (no -- needed)
-uta web       # Web IDE (http://localhost:3000) + API (:8765)
-uta api       # Unified API + OpenAI-compatible /v1 proxy (:8765)
-uta tui       # Cursor-style Terminal UI
-uta mcp       # Stdio MCP server for Claude / Cursor / Antigravity
-uta models    # List discovered local & cloud models
-uta menu      # Classic arrow-key launcher menu
+uta web         # Web IDE (http://localhost:3000) + API (:8765)
+uta api         # Unified API + OpenAI-compatible /v1 proxy (:8765)
+uta tui         # Cursor-style Terminal UI
+uta mcp         # Stdio MCP server for Claude / Cursor / Antigravity / Hayula
+uta integrate   # Connect Uta's 22 MCP tools directly into Hayula Agents
+uta models      # List discovered local & cloud models
+uta menu        # Classic arrow-key launcher menu
 ```
+
+---
+
+## 🐉 Hayula Agents Integration
+
+Uta and **[Hayula Agents](https://github.com/yahyasaqban-lab/hayula-agents)** work standalone or together out of the box:
+
+1. **One-command MCP bridge (`uta integrate` or `/integrate`)** — registers Uta's **22 coding tools** (`read`, `write`, `edit`, `bash`, `grep`, `glob`, `git_*`, `lsp_diagnostics`, `file_diff`, …) into `~/hayula-agents/config.yaml`.
+2. **Use Uta as Hayula's provider** — start `uta api` (or `uta web`) and run:
+   ```bash
+   hayula --provider uta "Refactor the project and run tests"
+   ```
+   Or pick **Uta local agent (`:8765/v1`)** in `hayula setup` / `hayula dashboard`.
+3. **Delegate from Uta to Hayula (`hayula_run` tool & `/hayula <task>`)** — Uta can dispatch bilingual research, browser, or parallel `--plan` sub-agent workflows to Hayula Agents directly from chat.
+4. **Shared API keys** — Uta automatically falls back to `~/hayula-agents/secrets.env` (or `$HAYULA_HOME/secrets.env`) so you never configure keys twice.
 
 ---
 
@@ -297,14 +313,16 @@ Run `uta` with no arguments to open the conversational AI CLI with the ASCII wel
   Ask me anything, or tell me what to build. Type /help for options.
 
 ❯ /
-  ▶ /setup     Configure provider, model & API key
-    /models    List available local & cloud models
-    /model     Switch active model
-    /tools     List registered agent tools
-    /clear     Reset conversation history
-    /web       Launch Web IDE
-    /tui       Launch Terminal UI
-    /menu      Open arrow-key launcher menu
+  ▶ /setup      Configure provider, model & API key
+    /models     List available local & cloud models
+    /model      Switch active model
+    /tools      List registered agent tools
+    /hayula     Delegate task to Hayula Agents
+    /integrate  Connect Uta MCP tools into Hayula Agents
+    /clear      Reset conversation history
+    /web        Launch Web IDE
+    /tui        Launch Terminal UI
+    /menu       Open arrow-key launcher menu
 ```
 
 ---
@@ -319,7 +337,8 @@ uta models                 List discovered local & cloud models
 uta web                    Start Web GUI + API server
 uta api                    Start API server + /v1 OpenAI proxy (:8765)
 uta tui                    Terminal UI (Cursor-style IDE)
-uta mcp                    Run as stdio MCP server (21 tools)
+uta mcp                    Run as stdio MCP server (22 tools)
+uta integrate              Register Uta MCP tools in ~/hayula-agents/config.yaml
 uta menu                   Open arrow-key launcher menu
 uta daemon                 Start background daemon
 uta chat                   Interactive chat with daemon
