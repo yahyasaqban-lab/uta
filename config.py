@@ -32,6 +32,7 @@ DEFAULT_SETTINGS = {
     "file_history_max": 50,
     "hooks_path": ".uta/hooks.json",
     "mcp_servers": {},
+    "endpoints": {},           # name -> {"base_url": ..., "key_env": ...} for servers on other machines
     "gateways": {
         "telegram": {"enabled": False},
         "discord": {"enabled": False},
@@ -53,6 +54,13 @@ KNOWN_PROVIDERS = {
     "lmstudio":   {"base_url": "http://localhost:1234/v1",             "key": None, "type": "openai"},
     "vllm":       {"base_url": "http://localhost:8000/v1",             "key": None, "type": "openai"},
     "llamacpp":   {"base_url": "http://localhost:8080/v1",             "key": None, "type": "openai"},
+    "omlx":       {"base_url": "http://localhost:8000/v1",             "key": None, "type": "openai"},
+    "mlx":        {"base_url": "http://localhost:8080/v1",             "key": None, "type": "openai"},
+    "jan":        {"base_url": "http://localhost:1337/v1",             "key": None, "type": "openai"},
+    "koboldcpp":  {"base_url": "http://localhost:5001/v1",             "key": None, "type": "openai"},
+    "localai":    {"base_url": "http://localhost:8080/v1",             "key": None, "type": "openai"},
+    "textgen":    {"base_url": "http://localhost:5000/v1",             "key": None, "type": "openai"},
+    "openai-compatible": {"base_url": "http://localhost:8000/v1",      "key": None, "type": "openai"},
     "anthropic":  {"base_url": "https://api.anthropic.com/v1",         "key_env": "ANTHROPIC_API_KEY",  "default_model": "claude-sonnet-4-20250514", "type": "openai"},
     "gemini":     {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "key_env": "GEMINI_API_KEY", "default_model": "gemini-2.5-flash", "type": "openai"},
     "openai":     {"base_url": "https://api.openai.com/v1",            "key_env": "OPENAI_API_KEY",     "default_model": "gpt-4o", "type": "openai"},
@@ -78,6 +86,7 @@ class Config:
         self.cwd = Path(cwd)
         self.settings = dict(DEFAULT_SETTINGS)
         self.settings["mcp_servers"] = dict(DEFAULT_SETTINGS["mcp_servers"])
+        self.settings["endpoints"] = {}
         self.settings["gateways"] = {"telegram": {"enabled": False}, "discord": {"enabled": False}}
         self._project_config = {}
         self._custom_providers = {}
@@ -126,6 +135,11 @@ class Config:
             self.settings["mode"] = data["safety"]["mode"]
         if isinstance(data.get("mcp"), dict) and isinstance(data["mcp"].get("servers"), dict):
             self.settings["mcp_servers"] = dict(data["mcp"]["servers"])
+        if isinstance(data.get("endpoints"), dict):
+            self.settings["endpoints"] = {
+                str(k): dict(v) for k, v in data["endpoints"].items()
+                if isinstance(v, dict) and v.get("base_url")
+            }
         if isinstance(data.get("gateways"), dict):
             gw = dict(self.settings.get("gateways", {}))
             for k, v in data["gateways"].items():
@@ -163,6 +177,7 @@ class Config:
             "mcp": {
                 "servers": self.settings.get("mcp_servers", {}),
             },
+            "endpoints": self.settings.get("endpoints", {}),
         }
 
     def _load_project(self):
@@ -358,6 +373,40 @@ class Config:
             pass
         return self.yaml_path if self.yaml_path.exists() else p_json
 
+    # ── network endpoints (model servers on other machines) ──
+
+    def get_endpoints(self) -> dict:
+        return dict(self.settings.get("endpoints") or {})
+
+    def add_endpoint(self, name: str, base_url: str, key_env: str | None = None):
+        eps = self.get_endpoints()
+        entry = {"base_url": base_url}
+        if key_env:
+            entry["key_env"] = key_env
+        eps[name] = entry
+        self.settings["endpoints"] = eps
+
+    def remove_endpoint(self, name: str) -> bool:
+        eps = self.get_endpoints()
+        if name not in eps:
+            return False
+        del eps[name]
+        self.settings["endpoints"] = eps
+        if self.settings.get("provider") == name:
+            self.settings["provider"] = "auto"
+            self.settings.pop("base_url", None)
+        return True
+
+    def select_model(self, provider: str, model: str, base_url: str | None = None):
+        """Point Uta at one model on one server. Always resets base_url so an
+        old server address never sticks to a different provider."""
+        self.settings["provider"] = provider
+        self.settings["model"] = model
+        if base_url:
+            self.settings["base_url"] = base_url
+        else:
+            self.settings.pop("base_url", None)
+
     def get_project_config(self):
         return self._project_config
 
@@ -447,6 +496,11 @@ class Config:
         if explicit_key:
             return explicit_key
 
+        # A server saved with /endpoint add
+        ep = self.get_endpoints().get(provider)
+        if ep:
+            return (self.get_secret(ep["key_env"]) if ep.get("key_env") else None) or "no-key"
+
         # Check known providers
         known = KNOWN_PROVIDERS.get(provider)
         if known:
@@ -497,6 +551,10 @@ class Config:
         base_url = self.settings.get("base_url")
         if base_url:
             return base_url
+
+        ep = self.get_endpoints().get(provider)
+        if ep:
+            return ep["base_url"]
 
         # Known provider URL
         known = KNOWN_PROVIDERS.get(provider)
@@ -549,34 +607,40 @@ class Config:
         """Discover live local models (Ollama, LM Studio, vLLM, Hayula, llama.cpp) and cloud models."""
         import urllib.request
 
+        import local_models
+
         discovered: list[dict] = []
         seen: set[tuple[str, str]] = set()
 
-        def add_model(provider: str, model_id: str, local: bool = True):
+        def add_model(provider: str, model_id: str, local: bool = True, **extra):
             key = (provider, model_id)
             if key not in seen and model_id:
                 seen.add(key)
-                discovered.append({"provider": provider, "id": model_id, "local": local})
+                discovered.append({"provider": provider, "id": model_id, "local": local, **extra})
 
-        # 1. Ollama (/api/tags)
-        try:
-            with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=1.5) as r:
-                data = json.loads(r.read())
-                for m in data.get("models", []):
-                    add_model("ollama", m.get("name", ""), local=True)
-        except Exception:
-            pass
+        # 1. Servers running on this machine (any port), loaded models first
+        for srv in local_models.discover_local():
+            for m in sorted(srv["models"], key=lambda m: not m["loaded"]):
+                add_model(srv["kind"], m["id"], local=True, loaded=m["loaded"],
+                          base_url=srv["base_url"], server=srv["label"])
 
-        # 2. OpenAI-compatible local servers (/v1/models)
-        for prov in ("hayula", "lmstudio", "vllm", "llamacpp"):
-            base = KNOWN_PROVIDERS[prov]["base_url"].rstrip("/")
-            try:
-                with urllib.request.urlopen(f"{base}/models", timeout=1.5) as r:
-                    data = json.loads(r.read())
-                    for m in data.get("data", []):
-                        add_model(prov, m.get("id", ""), local=True)
-            except Exception:
-                pass
+        # 2. Servers saved with /endpoint add (other machines on the network)
+        from concurrent.futures import ThreadPoolExecutor
+
+        def probe_ep(item):
+            name, ep = item
+            key = self.get_secret(ep["key_env"]) if ep.get("key_env") else None
+            return name, ep, local_models.probe(ep["base_url"], api_key=key, timeout=2.0)
+
+        eps = list(self.get_endpoints().items())
+        if eps:
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                for name, ep, srv in ex.map(probe_ep, eps):
+                    if not srv:
+                        continue
+                    for m in sorted(srv["models"], key=lambda m: not m["loaded"]):
+                        add_model(name, m["id"], local=False, loaded=m["loaded"],
+                                  base_url=ep["base_url"], server=f"{srv['label']} @ {name}")
 
         # 3. Cloud providers (always include active provider or any with secret/env key set)
         cloud_defaults = {
@@ -597,7 +661,8 @@ class Config:
             key_env = KNOWN_PROVIDERS.get(prov, {}).get("key_env")
             if prov == active_prov or (key_env and self.get_secret(key_env)):
                 for m in models:
-                    add_model(prov, m, local=False)
+                    add_model(prov, m, local=False, cloud=True,
+                              base_url=KNOWN_PROVIDERS[prov]["base_url"], server=prov)
 
         return discovered
 
@@ -605,14 +670,21 @@ class Config:
         """Hermes/OpenClaw-style comprehensive health & readiness report."""
         import shutil
 
-        local_endpoints = {
-            "ollama": self._check_endpoint("http://localhost:11434/api/tags"),
-            "lmstudio": self._check_endpoint("http://localhost:1234/v1/models"),
-            "vllm": self._check_endpoint("http://localhost:8000/v1/models"),
-            "llamacpp": self._check_endpoint("http://localhost:8080/v1/models"),
-            "hayula_gateway": self._check_endpoint("http://localhost:3456/v1/models"),
-            "uta_api": self._check_endpoint("http://localhost:8765/api/health"),
-        }
+        import local_models
+        from urllib.parse import urlparse
+
+        running = local_models.discover_local()
+        local_endpoints = {"ollama": False, "lmstudio": False}
+        for srv in running:
+            port = urlparse(srv["base_url"]).port
+            name = srv["kind"] if srv["kind"] in ("ollama", "lmstudio") else f"{srv['kind']} :{port}"
+            local_endpoints[name] = True
+        local_endpoints["hayula_gateway"] = self._check_endpoint("http://localhost:3456/v1/models")
+        local_endpoints["uta_api"] = self._check_endpoint("http://localhost:8765/api/health")
+        for name, ep in self.get_endpoints().items():
+            key = self.get_secret(ep["key_env"]) if ep.get("key_env") else None
+            local_endpoints[f"{name} ({urlparse(ep['base_url']).netloc})"] = bool(
+                local_models.probe(ep["base_url"], api_key=key, timeout=2.0))
 
         cloud_keys = {}
         for prov in ("anthropic", "gemini", "openai", "deepseek", "mistral", "groq", "openrouter", "xai"):

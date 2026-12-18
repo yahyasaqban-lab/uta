@@ -30,7 +30,7 @@ UTA_DIR = Path(__file__).resolve().parent
 if str(UTA_DIR) not in sys.path:
     sys.path.insert(0, str(UTA_DIR))
 
-from config import Config
+from config import Config, KNOWN_PROVIDERS
 
 
 def _interactive_menu(cwd, uta_dir):
@@ -754,14 +754,36 @@ def main():
         sel = max(0, min(default_idx, len(options) - 1))
         print(f"\n  \x1b[1;36m{title}\x1b[0m \x1b[90m(↑↓ move · Enter select · Esc cancel)\x1b[0m")
 
+        import shutil as _sh
+        term_rows, term_cols = _sh.get_terminal_size((80, 24)).lines, _sh.get_terminal_size((80, 24)).columns
+        visible = max(3, min(len(options), term_rows - 14))  # leave room for the pinned header/footer
+        top = 0
+        shown_lines = 0
+
+        def _clip(text: str, width: int) -> str:
+            plain = re.sub(r"\x1b\[[0-9;]*m", "", text)
+            return text if len(plain) <= width else plain[: max(width - 1, 1)] + "…"
+
         def draw(first: bool = False):
-            if not first:
-                sys.stdout.write(f"\x1b[{len(options)}A")
-            for i, (_, label) in enumerate(options):
+            nonlocal top, shown_lines
+            if not first and shown_lines:
+                sys.stdout.write(f"\x1b[{shown_lines}A")
+            top = min(max(top, sel - visible + 1), sel)
+            lines = []
+            if len(options) > visible:
+                lines.append(f"\x1b[90m    {'↑ ' + str(top) + ' more' if top else ''}\x1b[0m")
+            for i in range(top, min(top + visible, len(options))):
+                label = _clip(options[i][1], term_cols - 6)
                 if i == sel:
-                    sys.stdout.write(f"\r\x1b[2K  \x1b[1;36m▶ {label}\x1b[0m\n")
+                    lines.append(f"  \x1b[1;36m▶ {label}\x1b[0m")
                 else:
-                    sys.stdout.write(f"\r\x1b[2K    \x1b[90m{label}\x1b[0m\n")
+                    lines.append(f"    \x1b[90m{label}\x1b[0m")
+            if len(options) > visible:
+                rest = len(options) - top - visible
+                lines.append(f"\x1b[90m    {'↓ ' + str(rest) + ' more' if rest > 0 else ''}\x1b[0m")
+            for line in lines:
+                sys.stdout.write(f"\r\x1b[2K{line}\n")
+            shown_lines = len(lines)
             sys.stdout.flush()
 
         try:
@@ -888,6 +910,9 @@ def main():
             ("hayula",     "🟣 Hayula Gateway (Local Averroes/SAIF — :3456)"),
             ("vllm",       "🟢 vLLM (Local High-Throughput — :8000)"),
             ("llamacpp",   "🟢 llama.cpp Server (Local GGUF — :8080)"),
+            ("omlx",       "🟢 oMLX (MLX on Apple Silicon)"),
+            ("mlx",        "🟢 MLX — mlx_lm.server (Apple Silicon)"),
+            ("__network__","🌐 A server on another device (IP address on your network)"),
             ("anthropic",  "☁️  Anthropic Claude (claude-sonnet-4)"),
             ("gemini",     "☁️  Google Gemini (gemini-2.5-flash)"),
             ("openai",     "☁️  OpenAI (gpt-4o)"),
@@ -904,14 +929,31 @@ def main():
             print("  Cancelled.")
             return False
 
-        cfg_obj.set("provider", chosen)
+        if chosen == "__network__":
+            import local_models
+            try:
+                url = input("  Server address (IP:port or URL, e.g. 192.168.1.20:11434): ").strip()
+            except EOFError:
+                url = ""
+            srv = local_models.probe(url, timeout=3.0) if url else None
+            if not srv or not srv.get("models"):
+                print("\x1b[31m  ❌ No model server answered there.\x1b[0m \x1b[90mOn that device: Ollama → OLLAMA_HOST=0.0.0.0, LM Studio → Serve on Local Network, mlx/oMLX/llama.cpp → --host 0.0.0.0\x1b[0m")
+                return False
+            from urllib.parse import urlparse
+            chosen = f"{srv['kind'].split('-')[0]}-{(urlparse(srv['base_url']).hostname or 'net').split('.')[-1]}"
+            cfg_obj.add_endpoint(chosen, srv["base_url"])
+            print(f"  \x1b[32m✓ Found {srv['label']} with {len(srv['models'])} models — saved as {chosen}\x1b[0m")
+
+        cfg_obj.select_model(chosen, cfg_obj.get("model", "auto"))
         info = KNOWN_PROVIDERS.get(chosen, {})
 
-        # Discover live models if local, or offer defaults
-        discovered = [m["id"] for m in cfg_obj.list_available_models() if m["provider"] == chosen]
+        # Discover live models (wherever that server is actually listening), or offer defaults
+        live = [m for m in cfg_obj.list_available_models() if m["provider"] == chosen]
+        discovered = [m["id"] for m in live]
+        live_base = {m["id"]: m.get("base_url") for m in live if not m.get("cloud")}
         def_model = info.get("default_model") or (discovered[0] if discovered else "auto")
         if discovered:
-            model_opts = [(m, m) for m in discovered[:8]] + [("__custom__", "✏️  Enter custom model name...")]
+            model_opts = [(m, m + ("  ● loaded" if any(x["id"] == m and x.get("loaded") for x in live) else "")) for m in discovered] + [("__custom__", "✏️  Enter custom model name...")]
             m_pick = _arrow_select(f"2/4 · Select {chosen} Model", model_opts, 0)
             if not m_pick:
                 print("  Cancelled."); return False
@@ -924,7 +966,7 @@ def main():
                 m_in = input(f"\n  2/4 · Model [{def_model}]: ").strip() or def_model
             except EOFError:
                 m_in = def_model
-        cfg_obj.set("model", m_in)
+        cfg_obj.select_model(chosen, m_in, live_base.get(m_in))
 
         # API Key (hidden input, stored in 0600 secrets.env)
         key_env = info.get("key_env")
@@ -1024,8 +1066,9 @@ def main():
             ("/doctor", "Health check (LLMs, keys, gateways, MCP, Hayula)"),
             ("/config", "View ~/.uta/config.yaml settings"),
             ("/soul", "View or customize ~/.uta/SOUL.md persona"),
-            ("/models", "List available local & cloud models"),
-            ("/model ", "Switch active model"),
+            ("/model", "Pick a model (or press Ctrl+P)"),
+            ("/models", "List models on every server Uta can reach"),
+            ("/endpoint ", "Add / list / scan model servers on your network"),
             ("/tools", "List registered agent tools"),
             ("/hayula ", "Delegate task to Hayula Agents"),
             ("/integrate", "Connect Uta MCP tools into Hayula Agents"),
@@ -1041,7 +1084,9 @@ def main():
 
         def _titles():
             title = f"({ag.provider}/{ag.model}) — {cwd.name}"
-            status = f"{ag.provider}/{ag.model} · {cwd} · / commands · ↑↓ history · ctrl+c quit"
+            home = str(Path.home())
+            where = "~" + str(cwd)[len(home):] if str(cwd).startswith(home) else str(cwd)
+            status = f"{ag.provider}/{ag.model} · ctrl+p model · / commands · ctrl+c quit · {where}"
             return title, status
 
         if screen:
@@ -1143,6 +1188,204 @@ def main():
             finally:
                 termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
+        # ── model picking & network endpoints ─────────────────────────────
+
+        from urllib.parse import urlparse
+        import local_models
+
+        def _host(m):
+            return "cloud" if m.get("cloud") else urlparse(m.get("base_url") or "").netloc
+
+        def _model_options():
+            print("\x1b[90m  looking for models…\x1b[0m", flush=True)
+            models = cfg.list_available_models()
+            opts, cur = [], 0
+            for m in models:
+                is_cur = m["provider"] == ag.provider and m["id"] == ag.model
+                tags = (["● loaded"] if m.get("loaded") else []) + (["✓ current"] if is_cur else [])
+                detail = f"{m.get('server', m['provider'])} · {_host(m)}" + (f"   {' '.join(tags)}" if tags else "")
+                if is_cur:
+                    cur = len(opts)
+                opts.append((("model", m), m["id"], detail))
+            opts.append((("add", None), "+ Add a server on another device…", "IP address or URL, e.g. 192.168.1.20:11434"))
+            opts.append((("scan", None), "⌕ Scan my network for model servers", "checks common ports on every device nearby"))
+            return opts, cur
+
+        def _choose(title, opts, cur=0, initial=""):
+            if screen and screen.active:
+                return screen.pick(title, opts, cur, initial=initial)
+            words = initial.lower().split()
+            shown = [o for o in opts if all(w in f"{o[1]} {o[2]}".lower() for w in words)] or opts
+            plain = [(i, f"{o[1]}  \x1b[90m{o[2]}\x1b[0m") for i, o in enumerate(shown)]
+            idx = _arrow_select(title, plain, min(cur, len(plain) - 1) if not words else 0)
+            return None if idx is None else shown[idx][0]
+
+        def _switch_to(m):
+            if m.get("cloud"):
+                key_env = KNOWN_PROVIDERS.get(m["provider"], {}).get("key_env")
+                if key_env and not cfg.get_secret(key_env):
+                    print(f"\x1b[33m⚠️  {m['provider']} needs {key_env}. Run /setup to add the key.\x1b[0m")
+                    return
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):  # the agent prints its own "🧠 …" line
+                ag.set_model(m["id"], m["provider"], base_url=None if m.get("cloud") else m.get("base_url"))
+            try:
+                cfg.save_global()
+            except OSError:
+                pass
+            where = _host(m)
+            note = "" if m.get("loaded") or m.get("cloud") else "  \x1b[90m(loads on first message)\x1b[0m"
+            print(f"\x1b[36m🧠 Now using {ag.model}\x1b[0m \x1b[90mon {m.get('server', m['provider'])} · {where}\x1b[0m{note}")
+
+        def _model_command(query: str):
+            # exact "provider/model" keeps working, e.g. /model ollama/qwen3:32b
+            if "/" in query and " " not in query:
+                prov, mod = query.split("/", 1)
+                if prov in KNOWN_PROVIDERS or prov in cfg.get_endpoints():
+                    _switch_to({"provider": prov, "id": mod, "cloud": prov in KNOWN_PROVIDERS and bool(KNOWN_PROVIDERS[prov].get("key_env")),
+                                "base_url": cfg.get_endpoints().get(prov, {}).get("base_url"), "server": prov})
+                    return
+            opts, cur = _model_options()
+            if query:
+                words = query.lower().split()
+                hits = [o for o in opts if o[0][0] == "model" and all(w in f"{o[1]} {o[2]}".lower() for w in words)]
+                exact = [o for o in hits if o[1].lower() == query.lower()]
+                if len(exact) == 1 or len(hits) == 1:
+                    _switch_to((exact or hits)[0][0][1])
+                    return
+            if len(opts) == 2:
+                print("\x1b[33m  No models found.\x1b[0m Start Ollama / LM Studio / oMLX / mlx_lm.server, or add a server on another device.")
+            choice = _choose("model ❯", opts, cur, initial=query)
+            if not choice:
+                return
+            kind, m = choice
+            if kind == "model":
+                _switch_to(m)
+            elif kind == "add":
+                _endpoint_add([])
+            elif kind == "scan":
+                _endpoint_scan()
+
+        def _print_models():
+            print("\x1b[90m  looking for models…\x1b[0m", flush=True)
+            models = cfg.list_available_models()
+            if not models:
+                print("  (none found — start Ollama / LM Studio / oMLX / mlx_lm.server, or /endpoint add <ip:port>)")
+                return
+            groups = {}
+            for m in models:
+                groups.setdefault((m.get("server", m["provider"]), _host(m)), []).append(m)
+            for (server, host), ms in groups.items():
+                print(f"  \x1b[1m{server}\x1b[0m \x1b[90m{host}\x1b[0m")
+                for m in ms:
+                    cur = m["provider"] == ag.provider and m["id"] == ag.model
+                    flags = ("  \x1b[32m● loaded\x1b[0m" if m.get("loaded") else "") + ("  \x1b[36m✓ current\x1b[0m" if cur else "")
+                    print(f"    {m['id']}{flags}")
+            print("\x1b[90m  Switch with Ctrl+P or /model <name>\x1b[0m")
+
+        def _endpoint_name_ok(name):
+            return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", name)) and name not in KNOWN_PROVIDERS
+
+        def _endpoint_add(args, srv=None):
+            import getpass
+            url = args[0] if args else (srv["base_url"] if srv else "")
+            if not url:
+                try:
+                    url = input("  Server address (IP:port or URL, e.g. 192.168.1.20:11434): ").strip()
+                except EOFError:
+                    return
+                if not url:
+                    return
+            base = local_models.normalize_base_url(url)
+            print(f"\x1b[90m  checking {base} …\x1b[0m", flush=True)
+            found = srv or local_models.probe(base, timeout=3.0)
+            key_env = None
+            if found and found.get("error") == "needs an API key":
+                try:
+                    key = getpass.getpass("  🔑 This server wants an API key: ").strip()
+                except EOFError:
+                    key = ""
+                if not key:
+                    return
+                key_env = "UTA_ENDPOINT_KEY_" + re.sub(r"[^A-Z0-9]", "_", urlparse(base).netloc.upper())
+                cfg.set_secret(key_env, key)
+                found = local_models.probe(base, api_key=key, timeout=3.0)
+            if not found or not found.get("models"):
+                print(f"\x1b[31m  ❌ No model server answered at {base}\x1b[0m")
+                print("\x1b[90m     On that device, make sure the server accepts network connections:\x1b[0m")
+                print("\x1b[90m       Ollama     → set OLLAMA_HOST=0.0.0.0 and restart Ollama\x1b[0m")
+                print("\x1b[90m       LM Studio  → Developer tab → enable “Serve on Local Network”\x1b[0m")
+                print("\x1b[90m       mlx_lm / oMLX / llama.cpp → start with --host 0.0.0.0\x1b[0m")
+                return
+            host = urlparse(base).hostname or "server"
+            default_name = f"{found['kind'].split('-')[0]}-{host.split('.')[-1]}"
+            name = args[1] if len(args) > 1 else ""
+            if not name:
+                try:
+                    name = input(f"  Name for this server [{default_name}]: ").strip() or default_name
+                except EOFError:
+                    name = default_name
+            if not _endpoint_name_ok(name):
+                print("\x1b[31m  ❌ Use letters, numbers, - or _ (and not a built-in provider name).\x1b[0m")
+                return
+            cfg.add_endpoint(name, found["base_url"], key_env)
+            cfg.save_global()
+            print(f"\x1b[32m  ✓ Saved {name}\x1b[0m → {found['label']} at {found['base_url']} · {len(found['models'])} models")
+            opts = [(("model", {"provider": name, "id": m["id"], "base_url": found["base_url"],
+                                 "loaded": m["loaded"], "server": f"{found['label']} @ {name}"}),
+                     m["id"], ("● loaded" if m["loaded"] else "")) for m in found["models"]]
+            choice = _choose(f"{name} ❯", opts)
+            if choice:
+                _switch_to(choice[1])
+
+        def _endpoint_scan():
+            ip = local_models.local_ipv4()
+            if not ip:
+                print("\x1b[31m  ❌ Not connected to a local network.\x1b[0m")
+                return
+            net = ".".join(ip.split(".")[:3]) + ".0/24"
+            print(f"\x1b[90m  scanning {net} on ports {', '.join(map(str, local_models.LAN_PORTS))} (takes a few seconds)…\x1b[0m", flush=True)
+            found = local_models.scan_lan()
+            known = {ep["base_url"] for ep in cfg.get_endpoints().values()}
+            found = [f for f in found if f.get("models")]
+            if not found:
+                print("  No model servers found on the network.")
+                print("\x1b[90m  A server on another device must accept network connections (Ollama: OLLAMA_HOST=0.0.0.0, LM Studio: Serve on Local Network).\x1b[0m")
+                return
+            opts = [(f, f"{f['label']} @ {urlparse(f['base_url']).netloc}",
+                     f"{len(f['models'])} models" + ("  (already saved)" if f["base_url"] in known else ""))
+                    for f in found]
+            choice = _choose("add ❯", opts)
+            if choice:
+                _endpoint_add([], srv=choice)
+
+        def _endpoint_command(args):
+            sub = args[0].lower() if args else "list"
+            if sub == "add":
+                _endpoint_add(args[1:])
+            elif sub in ("rm", "remove", "delete"):
+                if len(args) < 2:
+                    print("  Usage: /endpoint remove <name>")
+                elif cfg.remove_endpoint(args[1]):
+                    cfg.save_global()
+                    print(f"  ✓ Removed {args[1]}")
+                else:
+                    print(f"  No endpoint named {args[1]}")
+            elif sub == "scan":
+                _endpoint_scan()
+            elif sub in ("list", "ls"):
+                eps = cfg.get_endpoints()
+                if not eps:
+                    print("  No servers on other devices yet. Add one: /endpoint add 192.168.1.20:11434  (or /endpoint scan)")
+                    return
+                for name, ep in eps.items():
+                    key = cfg.get_secret(ep["key_env"]) if ep.get("key_env") else None
+                    srv = local_models.probe(ep["base_url"], api_key=key, timeout=2.0)
+                    state = f"\x1b[32m● online\x1b[0m · {len(srv['models'])} models" if srv and srv.get("models") else "\x1b[90m○ offline\x1b[0m"
+                    print(f"  {name:<14} {ep['base_url']:<34} {state}")
+            else:
+                print("  Usage: /endpoint add <ip:port|url> [name] · /endpoint list · /endpoint remove <name> · /endpoint scan")
+
         while True:
             if screen and screen.active:
                 screen.set_title(*_titles())
@@ -1160,8 +1403,11 @@ def main():
                     print("  /doctor         Health check (local LLMs, keys, gateways, MCP, Hayula)")
                     print("  /config         Show ~/.uta/config.yaml settings")
                     print("  /soul           Show ~/.uta/SOUL.md persona (or `/soul edit`)")
-                    print("  /models         List available local & cloud models")
-                    print("  /model <name>   Switch model (e.g. /model qwen3:32b)")
+                    print("  /model          Pick a model from every server Uta can reach (or Ctrl+P)")
+                    print("  /model <text>   Switch by name, or open the picker filtered (e.g. /model qwen)")
+                    print("  /models         List models grouped by server")
+                    print("  /endpoint add <url> [name]   Add a server on another device (e.g. 192.168.1.20:11434)")
+                    print("  /endpoint list | remove <name> | scan")
                     print("  /tools          List registered tools")
                     print("  /hayula <task>  Delegate task to Hayula Agents")
                     print("  /integrate      Connect Uta MCP tools into Hayula Agents")
@@ -1197,23 +1443,18 @@ def main():
                     continue
                 if low == "/setup":
                     if _run_setup_wizard(cfg):
-                        ag.set_model(cfg.get("model"), cfg.get("provider"))
+                        ag.set_model(cfg.get("model"), cfg.get("provider"), base_url=cfg.get("base_url"))
                         ag.perm.mode = cfg.get("mode", ag.perm.mode)
                         print(f"\x1b[36m🧠 Active: {ag.provider}/{ag.model}\x1b[0m")
                     continue
                 if low == "/models":
-                    for m in cfg.list_available_models():
-                        tag = "local" if m.get("local") else "cloud"
-                        print(f"  • {m['provider']}/{m['id']} [{tag}]")
+                    _print_models()
                     continue
-                if low.startswith("/model "):
-                    new_m = t[7:].strip()
-                    if "/" in new_m and new_m.split("/", 1)[0] in ("ollama", "lmstudio", "vllm", "llamacpp", "hayula", "anthropic", "gemini", "openai", "deepseek", "mistral", "groq", "openrouter", "xai"):
-                        prov, mod = new_m.split("/", 1)
-                        ag.set_model(mod, prov)
-                    else:
-                        ag.set_model(new_m)
-                    print(f"\x1b[36m🧠 Switched to {ag.provider}/{ag.model}\x1b[0m")
+                if low == "/model" or low.startswith("/model "):
+                    _model_command(t[6:].strip())
+                    continue
+                if low == "/endpoint" or low.startswith("/endpoint "):
+                    _endpoint_command(t.split()[1:])
                     continue
                 if low == "/tools":
                     print(ag.tools.list_tools())

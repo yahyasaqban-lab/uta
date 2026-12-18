@@ -378,6 +378,38 @@ Hello! What are we building today?
 
 Keys: `/` opens the command menu (`↑↓`, `Tab`, `Enter`), `↑↓` recalls history, `←→` / `Ctrl+A` / `Ctrl+E` move the cursor, `Ctrl+U` clears the line, `Ctrl+C` clears the line or quits. `PgUp` / `PgDn` (or `Shift+↑↓`) scroll back through the conversation; `Esc`, `End` or typing jumps back to the latest output. On a MacBook keyboard PgUp is `Fn+↑`. Set `UTA_CLASSIC=1` for the old line-by-line prompt.
 
+### Picking a model
+
+Press **`Ctrl+P`** (or type `/model`) to open the model picker above the input box. It lists every model Uta can reach right now, with where it runs, and marks the ones already **loaded** in memory and the one you're using:
+
+```
+  ▶ llama3.2:3b                         Ollama · localhost:11434        ● loaded ✓ current
+    gemma4:12b                          Ollama · localhost:11434
+    mlx-community/Qwen3-8B-4bit         oMLX · localhost:8000
+    qwen3:32b                           Ollama @ studio · 192.168.1.20:11434   ● loaded
+    + Add a server on another device…
+    ⌕ Scan my network for model servers
+╭──────────────────────────────────────────────────────────────╮
+│ model ❯ qwen                                                 │
+╰──────────────────────────────────────────────────────────────╯
+```
+
+Type to filter, `↑↓` to move, `Enter` to switch, `Esc` to cancel. `/model qwen` switches straight away when only one model matches, and otherwise opens the picker filtered. Your choice is saved for next time.
+
+**Local servers are found automatically**, on whatever port they use: Ollama, LM Studio, oMLX, MLX (`mlx_lm.server`), llama.cpp, vLLM, Jan, KoboldCpp, LocalAI and text-generation-webui. Ollama and LM Studio also report which models are loaded.
+
+**Servers on other devices** (a Mac Studio, a GPU box, …):
+
+```bash
+/endpoint add 192.168.1.20:11434          # or a full URL; Uta checks it and lists its models
+/endpoint add https://llm.home.lan/v1 box # optional name
+/endpoint scan                            # find servers on your local network
+/endpoint list                            # saved servers and whether they're online
+/endpoint remove box
+```
+
+The server must accept network connections: for Ollama set `OLLAMA_HOST=0.0.0.0`, in LM Studio enable *Serve on Local Network*, and start mlx_lm / oMLX / llama.cpp with `--host 0.0.0.0`. If it asks for an API key, Uta prompts for it and stores it in `~/.uta/secrets.env` (mode 0600).
+
 ---
 
 ## Full CLI Usage

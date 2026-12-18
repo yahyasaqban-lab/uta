@@ -31,6 +31,7 @@ BANNER = [
 
 CYAN, DIM, BOLD, RESET = "\x1b[1;36m", "\x1b[90m", "\x1b[1m", "\x1b[0m"
 MAX_MENU = 8
+PICK_ROWS = 12
 MAX_LOG_LINES = 5000
 
 _CSI = re.compile(r"\x1b\[([0-9;?]*)([ -/]*)([@-~])")
@@ -130,6 +131,11 @@ class PinnedScreen:
         self._log: list[str] = []
         self._partial = ""
         self.scroll = 0  # rows scrolled up from the live bottom
+        # footer presentation (the model picker changes these while it is open)
+        self._prompt = "❯"
+        self._placeholder = "Type a message or / for commands"
+        self._menu_w = 12
+        self._note: str | None = None
 
     # ── geometry ──────────────────────────────────────────────
 
@@ -307,8 +313,10 @@ class PinnedScreen:
             on = i == sel
             mark = f"{CYAN}▶{RESET}" if on else " "
             hl = "\x1b[36m" if on else DIM
-            text = _fit(f"{cmd:<12} {desc}", cols - 6)
-            self._w(f"\x1b[{r};1H\x1b[2K  {mark} {hl}{text}{RESET}")
+            left = _fit(cmd, self._menu_w)
+            right = _fit(desc, max(cols - 8 - self._menu_w, 0))
+            text = f"{hl}{left}{' ' * (self._menu_w - _sw(left))}{RESET} {DIM}{right}"
+            self._w(f"\x1b[{r};1H\x1b[2K  {mark} {text}{RESET}")
             r += 1
 
         inner = cols - 4  # "│ " ... " │"
@@ -320,22 +328,26 @@ class PinnedScreen:
             shown_w = _sw("● working…")
             caret_col = None
         else:
-            avail = inner - 2  # "❯ "
+            pw = _sw(self._prompt) + 1
+            avail = inner - pw
             before = buf[:pos]
             # horizontal scroll: keep the caret visible
             while _sw(before) > avail - 1 and before:
                 before = before[1:]
             start = len(buf[:pos]) - len(before)
             text = _fit(buf[start:], avail)
-            shown = f"{CYAN}❯{RESET} {text}" if buf else f"{CYAN}❯{RESET} {DIM}{_fit('Type a message or / for commands', avail)}{RESET}"
-            shown_w = 2 + (_sw(text) if buf else _sw(_fit('Type a message or / for commands', avail)))
-            caret_col = 3 + 2 + _sw(before)
+            hint = _fit(self._placeholder, avail)
+            shown = f"{CYAN}{self._prompt}{RESET} " + (text if buf else f"{DIM}{hint}{RESET}")
+            shown_w = pw + (_sw(text) if buf else _sw(hint))
+            caret_col = 3 + pw + _sw(before)
         pad = max(inner - shown_w, 0)
         self._w(f"\x1b[{r};1H\x1b[2K{DIM}│{RESET} {shown}{' ' * pad} {DIM}│{RESET}")
         r += 1
         self._w(f"\x1b[{r};1H\x1b[2K{DIM}╰{'─' * (cols - 2)}╯{RESET}")
         r += 1
-        if self.scroll:
+        if self._note:
+            self._w(f"\x1b[{r};1H\x1b[2K  \x1b[36m{_fit(self._note, cols - 3)}{RESET}")
+        elif self.scroll:
             note = f"↑ {self.scroll} lines up · PgUp/PgDn scroll · Esc or End to jump back"
             self._w(f"\x1b[{r};1H\x1b[2K  \x1b[33m{_fit(note, cols - 3)}{RESET}")
         else:
@@ -461,6 +473,9 @@ class PinnedScreen:
                         raise KeyboardInterrupt
                 elif ch == "\x04" and not buf:
                     raise EOFError
+                elif ch == "\x10":  # Ctrl+P: model picker
+                    buf, pos = "/model", 6
+                    break
                 elif ch in ("\x7f", "\b"):
                     if pos:
                         buf = buf[:pos - 1] + buf[pos:]
@@ -539,6 +554,92 @@ class PinnedScreen:
             self._w("\x1b[?2004l")
             self._flush()
             termios.tcsetattr(self._fd, termios.TCSADRAIN, old_attrs)
+
+    def pick(self, title: str, options: list[tuple], current: int = 0,
+             placeholder: str = "type to filter", initial: str = ""):
+        """Filterable list shown above the input box.
+
+        options: (value, label, detail). Returns the chosen value, or None.
+        Typing filters on label + detail; every word must match.
+        """
+        import termios, tty
+
+        if not options:
+            return None
+        old_attrs = termios.tcgetattr(self._fd)
+        saved = (self._prompt, self._placeholder, self._menu_w, self._note, self.busy)
+        self.busy = False  # the input box shows the filter while the picker is open
+        self._prompt = title
+        self._placeholder = placeholder
+        self._menu_w = min(max([_sw(o[1]) for o in options] + [10]), 42)
+        filt, sel, top = initial, max(0, min(current, len(options) - 1)), 0
+        result = None
+        try:
+            tty.setraw(self._fd)
+            self._w("\x1b7")
+            while True:
+                words = filt.lower().split()
+                matches = [o for o in options
+                           if all(w in f"{o[1]} {o[2]}".lower() for w in words)]
+                rows, _ = self._size()
+                room = max(3, min(PICK_ROWS, rows - len(self._header()) - 2 - 4 - 3))
+                if matches:
+                    sel = max(0, min(sel, len(matches) - 1))
+                    top = min(max(top, sel - room + 1), sel)
+                    top = max(0, min(top, len(matches) - room))
+                view = matches[top:top + room]
+                old_h = self._footer_rows()
+                self.menu = [(o[1], o[2]) for o in view] or [("no match", "Backspace to widen · Esc to cancel")]
+                self._resize_footer(old_h, self._footer_rows())
+                count = f"{len(matches)} of {len(options)}" if words else f"{len(options)}"
+                above = f" · ↑{top} more" if top else ""
+                below = f" · ↓{len(matches) - top - len(view)} more" if len(matches) > top + len(view) else ""
+                self._note = f"↑↓ move · Enter select · Esc cancel · {count}{above}{below}"
+                caret = self._draw_footer(filt, len(filt), (sel - top) if matches else -1)
+                if caret:
+                    self._w(f"\x1b[{caret[0]};{caret[1]}H")
+                self._flush()
+
+                ch = self._getch(0.2)
+                if self._resized:
+                    self._resized = False
+                    self._paint_all()
+                    self._w("\x1b7")
+                    continue
+                if ch is None:
+                    continue
+                if ch in ("\r", "\n"):
+                    if matches:
+                        result = matches[sel][0]
+                        break
+                elif ch in ("\x03", "\x10"):
+                    break
+                elif ch in ("\x7f", "\b"):
+                    filt, sel, top = filt[:-1], 0, 0
+                elif ch == "\x15":
+                    filt, sel, top = "", 0, 0
+                elif ch == "\x1b":
+                    seq = self._read_escape()
+                    if seq in ("esc", "alt"):
+                        break
+                    if matches and seq in ("A", "B"):
+                        sel = (sel + (-1 if seq == "A" else 1)) % len(matches)
+                    elif matches and seq in ("5~", "6~"):
+                        sel = max(0, min(len(matches) - 1, sel + (-room if seq == "5~" else room)))
+                    elif seq == "paste":
+                        filt += self._read_paste().replace("\n", " ")
+                elif ch >= " ":
+                    filt, sel, top = filt + ch, 0, 0
+        finally:
+            old_h = self._footer_rows()
+            self.menu = []
+            self._resize_footer(old_h, self._footer_rows())
+            self._prompt, self._placeholder, self._menu_w, self._note, self.busy = saved
+            self._draw_footer()
+            self._w("\x1b8")
+            self._flush()
+            termios.tcsetattr(self._fd, termios.TCSADRAIN, old_attrs)
+        return result
 
     def _read_escape(self) -> str:
         c = self._getch(0.05)

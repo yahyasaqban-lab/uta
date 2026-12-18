@@ -145,11 +145,12 @@ class Agent:
         self.turn_count = 0
         self.cost.reset()
 
-    def set_model(self, model: str, provider: str | None = None):
+    def set_model(self, model: str, provider: str | None = None, base_url: str | None = None):
         """Switch model and/or provider at runtime."""
         if provider:
-            self.cfg.set("provider", provider)
-        if model:
+            # select_model resets base_url, so the old server's address never sticks
+            self.cfg.select_model(provider, model or self.cfg.get("model", "auto"), base_url)
+        elif model:
             self.cfg.set("model", model)
         self._use_native_tools = True
         self.client, self.model, self.provider = self._init_model()
@@ -607,9 +608,11 @@ TOOL: toolName("arg1", "arg2")"""
 
     def _maybe_compact(self, turn: int):
         total_chars = sum(len(str(m.get("content", ""))) for m in self.msg)
-        default_thresh = 24000 if self.provider in ("ollama", "lmstudio", "llamacpp", "hayula_saif") else 60000
+        local_kinds = ("ollama", "lmstudio", "llamacpp", "mlx", "omlx", "jan", "koboldcpp", "localai", "textgen")
+        is_local = self.provider in local_kinds or self.provider in self.cfg.get_endpoints()
+        default_thresh = 24000 if is_local or self.provider == "hayula_saif" else 60000
         threshold = int(self.cfg.get("compact_threshold", default_thresh))
-        if self.provider in ("ollama", "lmstudio", "llamacpp") and threshold == 60000:
+        if is_local and threshold == 60000:
             threshold = 24000
         if total_chars > threshold * 1.5:
             self._smart_compact()
