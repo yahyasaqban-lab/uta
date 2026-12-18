@@ -97,9 +97,15 @@ class Permission:
         if not sys.stdin or not sys.stdin.isatty():
             # Non-interactive headless mode without callback: deny dangerous, allow safe/medium
             return level == "safe"
-        icons = {"safe": "📖", "medium": "⚠️", "dangerous": "🚨"}
-        print(f"\n{icons.get(level, '⚠️')} [{level}] {cmd[:120]}")
-        print("  [a]llow | [A]llow always | [d]eny | [D]eny always | s[k]ip")
+        try:
+            from perm_cards import Approval, render_card
+            print("\n" + render_card(Approval(
+                tool=(cmd.split()[0] if cmd.split() else "bash"),
+                level=level, command=cmd)))
+        except Exception:
+            icons = {"safe": "📖", "medium": "⚠️", "dangerous": "🚨"}
+            print(f"\n{icons.get(level, '⚠️')} [{level}] {cmd[:120]}")
+            print("  [a]llow | [A]llow always | [d]eny | [D]eny always | s[k]ip")
         c = input("  → ").strip().lower()
         if c in ("a", "A"):
             if c == "A":
