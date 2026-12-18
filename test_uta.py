@@ -145,7 +145,8 @@ pkg_json = Path(uta_dir) / "vscode-extension" / "package.json"
 if pkg_json.exists():
     pkg = json.loads(pkg_json.read_text())
     check(pkg.get("name") == "uta-ai", f"VSIX package — name: {pkg.get('name')}")
-    check(pkg.get("version") == "7.1.0" or pkg.get("version") == "7.0.0", f"VSIX package — version: {pkg.get('version')}")
+    app_version = json.loads((Path(uta_dir) / "src-tauri" / "tauri.conf.json").read_text()).get("version")
+    check(pkg.get("version") == app_version, f"VSIX package — version: {pkg.get('version')} (app {app_version})")
 print()
 
 # 15. MCP plugin

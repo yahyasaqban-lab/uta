@@ -1188,7 +1188,7 @@ def main():
                     htask = t[8:].strip()
                     if htask:
                         print(f"\x1b[36m🐉 Hayula Agents → {htask}\x1b[0m")
-                        print(ag.tools.call("hayula_run", task=htask))
+                        print(ag.tools.hayula_run(task=htask))
                     continue
                 if low == "/clear":
                     ag.reset_history()
@@ -1258,6 +1258,13 @@ def main():
                 _leave_screen()
                 print("\n\x1b[90m👋 Bye!\x1b[0m")
                 break
+            except Exception as e:  # keep the session alive when one command fails
+                import traceback
+                print(f"\x1b[31m❌ {type(e).__name__}: {e}\x1b[0m")
+                if os.environ.get("UTA_DEBUG"):
+                    traceback.print_exc()
+                else:
+                    print("\x1b[90m   (set UTA_DEBUG=1 for the full traceback)\x1b[0m")
 
 
 if __name__ == "__main__":
