@@ -396,9 +396,18 @@ TOOL: toolName("arg1", "arg2")"""
                     yield {"type": "tool_start", "id": tc_id, "name": tname, "args": args_preview}
 
                     file_path = kwargs.get("p") or kwargs.get("path") if tname in ("read", "write", "edit", "grep", "glob") else None
-                    hook_results = self.hooks.run("pre", tname, file_path)
-                    result = self._call_tool_kwargs(tname, kwargs)
-                    hook_results.extend(self.hooks.run("post", tname, file_path))
+                    verdict = self.hooks.pre(tname, file_path, kwargs)
+                    if verdict.rewrite:
+                        kwargs = verdict.rewrite
+                    hook_results = list(verdict.messages)
+                    if not verdict.allow or verdict.halt:
+                        reason = verdict.deny_reason or verdict.halt_reason or "blocked by hook"
+                        result = f"[BLOCKED by hook] {reason}"
+                    else:
+                        result = self._call_tool_kwargs(tname, kwargs)
+                    if verdict.allow and not verdict.halt:
+                        post_v, result = self.hooks.post(tname, file_path, result)
+                        hook_results.extend(post_v.messages)
 
                     rtxt = result[:2000] + ("..." if len(result) > 2000 else "")
                     yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
@@ -434,9 +443,17 @@ TOOL: toolName("arg1", "arg2")"""
                     args_preview = json.dumps(kwargs, ensure_ascii=False)[:120]
                     yield {"type": "tool_start", "id": tc_id, "name": tname, "args": args_preview}
                     file_path = kwargs.get("p") or kwargs.get("path") if tname in ("read", "write", "edit", "grep", "glob") else None
-                    hook_results = self.hooks.run("pre", tname, file_path)
-                    result = self._call_tool_kwargs(tname, kwargs)
-                    hook_results.extend(self.hooks.run("post", tname, file_path))
+                    verdict = self.hooks.pre(tname, file_path, kwargs)
+                    if verdict.rewrite:
+                        kwargs = verdict.rewrite
+                    hook_results = list(verdict.messages)
+                    if not verdict.allow or verdict.halt:
+                        reason = verdict.deny_reason or verdict.halt_reason or "blocked by hook"
+                        result = f"[BLOCKED by hook] {reason}"
+                    else:
+                        result = self._call_tool_kwargs(tname, kwargs)
+                        post_v, result = self.hooks.post(tname, file_path, result)
+                        hook_results.extend(post_v.messages)
                     rtxt = result[:1500] + ("..." if len(result) > 1500 else "")
                     yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
                     combined.append(f"<tool_{idx+1}> {tname}({args_preview})\n{rtxt}\n</tool_{idx+1}>")
@@ -702,15 +719,21 @@ TOOL: toolName("arg1", "arg2")"""
             # Extract path for hooks
             file_path = parsed[0] if parsed and name in ("read", "write", "edit", "grep", "glob") else None
 
-            # Run pre-hooks
-            hook_results = self.hooks.run("pre", name, file_path)
+            # Run pre-hooks (Crush protocol: deny/halt/rewrite)
+            verdict = self.hooks.pre(name, file_path)
+            hook_results = list(verdict.messages)
+
+            if not verdict.allow or verdict.halt:
+                reason = verdict.deny_reason or verdict.halt_reason or "blocked by hook"
+                results.append((tool_str, f"[BLOCKED by hook] {reason}", hook_results))
+                continue
 
             # Execute the tool
             result = self._call_tool(name, parsed, args_str)
 
-            # Run post-hooks
-            post_hooks = self.hooks.run("post", name, file_path)
-            hook_results.extend(post_hooks)
+            # Run post-hooks (may replace output)
+            post_v, result = self.hooks.post(name, file_path, result)
+            hook_results.extend(post_v.messages)
 
             results.append((tool_str, result, hook_results))
 
