@@ -70,6 +70,14 @@ class ToolRegistry:
         """Execute a shell command in the workspace directory."""
         if not command or not command.strip():
             return "Error: empty command"
+        # Shell-safety gate (Gemini-derived): block/flag hostile command patterns
+        try:
+            from shell_safety import check as _ss_check
+            _ok, _msg = _ss_check(command)
+            if not _ok:
+                return _msg
+        except Exception:
+            pass
         if not self.perm.check(f"bash: {command}", "dangerous"):
             return "DENIED by permission policy"
         try:
