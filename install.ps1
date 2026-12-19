@@ -12,11 +12,8 @@ $BinDir  = Join-Path $UtaHome 'bin'
 
 Write-Host 'Installing Uta...'
 
-foreach ($tool in 'git') {
-    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-        throw "$tool is required. Install it with: winget install Git.Git"
-    }
-}
+# git is OPTIONAL — we fall back to an HTTPS zip download when it's missing
+$HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
 
 # Find Python 3 (the py launcher first, then python)
 $Python = $null; $PyArgs = @()
@@ -26,12 +23,39 @@ if (-not $Python) { throw 'Python 3 is required. Install it with: winget install
 
 New-Item -ItemType Directory -Force -Path $UtaHome, $BinDir | Out-Null
 
-if (Test-Path (Join-Path $AppDir '.git')) {
-    git -C $AppDir pull --ff-only
+if ($HasGit) {
+    if (Test-Path (Join-Path $AppDir '.git')) {
+        git -C $AppDir pull --ff-only
+        if ($LASTEXITCODE -ne 0) { throw 'git pull failed' }
+    } else {
+        git clone --depth 1 $RepoUrl $AppDir
+        if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
+    }
 } else {
-    git clone --depth 1 $RepoUrl $AppDir
+    Write-Host 'git not found — downloading source archive over HTTPS instead (no git needed)...'
+    $Owner = 'yahyasaqban-lab'; $Repo = 'uta'; $Branch = 'main'
+    if ($env:UTA_REPO_URL -and $env:UTA_REPO_URL -match 'github\.com/([^/]+)/([^/.]+)') {
+        $Owner = $Matches[1]; $Repo = $Matches[2]
+    }
+    $ZipUrl  = "https://codeload.github.com/$Owner/$Repo/zip/refs/heads/$Branch"
+    $ZipPath = Join-Path $env:TEMP "uta-src.zip"
+    $TmpDir  = Join-Path $env:TEMP "uta-src-extract"
+
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $ZipUrl -OutFile $ZipPath -UseBasicParsing
+    } catch {
+        throw "Download failed: $_  (check your internet connection, or install git and retry)"
+    }
+
+    if (Test-Path $TmpDir) { Remove-Item -Recurse -Force $TmpDir }
+    Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
+    if (Test-Path $AppDir) { Remove-Item -Recurse -Force $AppDir }
+    $Extracted = Get-ChildItem $TmpDir | Select-Object -First 1
+    Move-Item $Extracted.FullName $AppDir
+    Remove-Item $ZipPath, $TmpDir -Force -ErrorAction SilentlyContinue
+    Write-Host 'Source downloaded (HTTPS fallback).'
 }
-if ($LASTEXITCODE -ne 0) { throw 'git failed' }
 
 # Isolated venv with runtime dependencies
 if (-not (Test-Path $VenvDir)) {
