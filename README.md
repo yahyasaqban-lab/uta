@@ -27,8 +27,10 @@ Built with ❤️ by [HayulaLab](https://hayula.xyz) — open-source AI lab.
 
 ## ⚡ Install
 
-**Requirements:** Python 3 only. **Git is NOT required** — the installer
+**Requirements:** Python 3.9+ only. **Git is NOT required** — the installer
 downloads the source over HTTPS automatically if git isn't installed.
+If Python is missing (or older than 3.9), the installer auto-installs
+Python 3.13 via winget on Windows.
 
 **CLI — one command**
 

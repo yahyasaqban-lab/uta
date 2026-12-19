@@ -35,7 +35,11 @@ from config import Config, KNOWN_PROVIDERS
 
 def _interactive_menu(cwd, uta_dir):
     """Show an interactive arrow-key navigable menu with ASCII logo."""
-    import sys, tty, termios, os
+    import sys, os
+    try:
+        import tty, termios
+    except ImportError:
+        from win_compat import tty, termios  # Windows: no-op fallback
 
     # ── ASCII UTA Logo ──
     ESC = '\x1b'
@@ -748,7 +752,10 @@ def main():
                     return val
             return None
 
-        import tty, termios
+        try:
+            import tty, termios
+        except ImportError:
+            from win_compat import tty, termios
         fd = sys.stdin.fileno()
         old = termios.tcgetattr(fd)
         sel = max(0, min(default_idx, len(options) - 1))
@@ -1203,7 +1210,10 @@ def main():
                 return screen.read()
             if not sys.stdin.isatty():
                 return input("\x1b[1;36m❯\x1b[0m ")
-            import tty, termios
+            try:
+                import tty, termios
+            except ImportError:
+                from win_compat import tty, termios
             fd = sys.stdin.fileno()
             old = termios.tcgetattr(fd)
             buf = ""

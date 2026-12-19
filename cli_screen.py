@@ -327,7 +327,10 @@ class PinnedScreen:
         collect them in the input box instead. Ctrl+C still interrupts."""
         if not self.active or self._worker:
             return
-        import termios
+        try:
+            import termios
+        except ImportError:
+            from win_compat import termios
         self.busy = True
         try:
             self._work_attrs = termios.tcgetattr(self._fd)
@@ -345,7 +348,10 @@ class PinnedScreen:
     def end_work(self):
         if not self._worker:
             return
-        import termios
+        try:
+            import termios
+        except ImportError:
+            from win_compat import termios
         self._stop_keys.set()
         self._worker.join(1.0)
         self._worker = None
@@ -413,7 +419,10 @@ class PinnedScreen:
                     except queue.Empty:
                         continue
             else:
-                import termios, tty
+                try:
+                    import termios, tty
+                except ImportError:
+                    from win_compat import termios, tty
                 old = termios.tcgetattr(self._fd)
                 try:
                     tty.setcbreak(self._fd)
@@ -557,7 +566,10 @@ class PinnedScreen:
         return []
 
     def read(self) -> str:
-        import termios, tty
+        try:
+            import termios, tty
+        except ImportError:
+            from win_compat import termios, tty
 
         self.end_work()
         old_attrs = termios.tcgetattr(self._fd)
@@ -705,7 +717,10 @@ class PinnedScreen:
         options: (value, label, detail). Returns the chosen value, or None.
         Typing filters on label + detail; every word must match.
         """
-        import termios, tty
+        try:
+            import termios, tty
+        except ImportError:
+            from win_compat import termios, tty
 
         if not options:
             return None

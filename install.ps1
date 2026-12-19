@@ -24,11 +24,14 @@ $HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
 # Find Python 3 (the py launcher first, then python)
 # NOTE: Windows ships a "python.exe" Store stub that fakes success — we must
 # verify the interpreter actually RUNS before accepting it.
+# Version floor: Uta needs Python 3.9+ (modern fastapi/uvicorn + match syntax).
 function Test-PythonWorks {
     param([string]$Exe, [string[]]$PrefixArgs = @())
     try {
-        $out = & $Exe @PrefixArgs -c "import sys; print(sys.version_info[0])" 2>$null
-        return ($LASTEXITCODE -eq 0 -and $out -match '^[0-9]+')
+        # Prints a sortable integer: major*100 + minor (3.9 -> 309, 3.13 -> 313)
+        $out = & $Exe @PrefixArgs -c "import sys; print(sys.version_info[0]*100 + sys.version_info[1])" 2>$null
+        if ($LASTEXITCODE -ne 0 -or $out -notmatch '^(\d+)$') { return $false }
+        return ([int]$Matches[1] -ge 309)
     } catch { return $false }
 }
 
@@ -65,7 +68,8 @@ if (-not $Python) {
     }
     if (-not $Python) {
         throw @"
-Python 3 is required but was not found, and automatic install failed.
+Python 3.9+ is required but was not found (or an older version is installed),
+and automatic install failed.
 Install it manually, then re-run this script:
   winget install Python.Python.3.13
 or download from: https://www.python.org/downloads/
