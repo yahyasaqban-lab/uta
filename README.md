@@ -27,6 +27,9 @@ Built with ❤️ by [HayulaLab](https://hayula.xyz) — open-source AI lab.
 
 ## ⚡ Install
 
+**Requirements:** Python 3 only. **Git is NOT required** — the installer
+downloads the source over HTTPS automatically if git isn't installed.
+
 **CLI — one command**
 
 ```bash
