@@ -16,11 +16,24 @@ Write-Host 'Installing Uta...'
 $HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
 
 # Find Python 3 (the py launcher first, then python)
-$Python = $null; $PyArgs = @()
-if (Get-Command py -ErrorAction SilentlyContinue) { $Python = 'py'; $PyArgs = @('-3') }
-elseif (Get-Command python -ErrorAction SilentlyContinue) { $Python = 'python' }
+# NOTE: Windows ships a "python.exe" Store stub that fakes success — we must
+# verify the interpreter actually RUNS before accepting it.
+function Test-PythonWorks {
+    param([string]$Exe, [string[]]$PrefixArgs = @())
+    try {
+        $out = & $Exe @PrefixArgs -c "import sys; print(sys.version_info[0])" 2>$null
+        return ($LASTEXITCODE -eq 0 -and $out -match '^[0-9]+')
+    } catch { return $false }
+}
 
-# If Python is missing, try to auto-install via winget (built into Windows 10/11)
+$Python = $null; $PyArgs = @()
+if ((Get-Command py -ErrorAction SilentlyContinue) -and (Test-PythonWorks 'py' @('-3'))) {
+    $Python = 'py'; $PyArgs = @('-3')
+} elseif ((Get-Command python -ErrorAction SilentlyContinue) -and (Test-PythonWorks 'python')) {
+    $Python = 'python'
+}
+
+# If Python is missing (or only the fake Store stub is present), auto-install via winget
 if (-not $Python) {
     Write-Host 'Python 3 not found — attempting automatic install via winget...'
     $Winget = Get-Command winget -ErrorAction SilentlyContinue
@@ -28,8 +41,21 @@ if (-not $Python) {
         & winget install --id Python.Python.3.13 -e --accept-source-agreements --accept-package-agreements --silent
         # Refresh PATH so the freshly-installed python is visible in this session
         $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-        if (Get-Command py -ErrorAction SilentlyContinue) { $Python = 'py'; $PyArgs = @('-3') }
-        elseif (Get-Command python -ErrorAction SilentlyContinue) { $Python = 'python' }
+        if ((Get-Command py -ErrorAction SilentlyContinue) -and (Test-PythonWorks 'py' @('-3'))) {
+            $Python = 'py'; $PyArgs = @('-3')
+        } elseif ((Get-Command python -ErrorAction SilentlyContinue) -and (Test-PythonWorks 'python')) {
+            $Python = 'python'
+        } else {
+            # Probe standard per-user install locations directly (stub may shadow PATH)
+            $candidates = @(
+                (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'),
+                (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'),
+                (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python311\python.exe')
+            )
+            foreach ($c in $candidates) {
+                if ((Test-Path $c) -and (Test-PythonWorks $c)) { $Python = $c; break }
+            }
+        }
     }
     if (-not $Python) {
         throw @"
@@ -37,6 +63,9 @@ Python 3 is required but was not found, and automatic install failed.
 Install it manually, then re-run this script:
   winget install Python.Python.3.13
 or download from: https://www.python.org/downloads/
+(If the Microsoft Store keeps opening instead of Python: Settings ->
+Apps -> Advanced app settings -> App execution aliases -> turn OFF
+python.exe and python3.exe, then re-run.)
 "@
     }
     Write-Host "Python installed: $Python $($PyArgs -join ' ')"
