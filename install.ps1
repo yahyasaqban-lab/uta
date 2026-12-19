@@ -12,6 +12,12 @@ $BinDir  = Join-Path $UtaHome 'bin'
 
 Write-Host 'Installing Uta...'
 
+# Fresh Windows boxes may default to TLS 1.0/1.1 in .NET — force TLS 1.2+
+# so irm/Invoke-WebRequest/Expand-Archive downloads never fail on old stacks.
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls11 -bor [Net.SecurityProtocolType]::Tls
+} catch { }
+
 # git is OPTIONAL — we fall back to an HTTPS zip download when it's missing
 $HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
 
@@ -113,9 +119,24 @@ if (-not (Test-Path $VenvDir)) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not create Python venv' }
 }
 $VenvPy = Join-Path $VenvDir 'Scripts\python.exe'
-& $VenvPy -m pip install --upgrade pip -q
-& $VenvPy -m pip install fastapi 'uvicorn[standard]' openai pydantic pyyaml requests -q
-if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
+
+# Fresh venvs on a clean Windows box can hit a stale-pip bootstrap race;
+# retry pip once before giving up.
+function Invoke-PipWithRetry {
+    param([string[]]$PipArgs)
+    for ($i = 0; $i -lt 2; $i++) {
+        & $VenvPy -m pip @PipArgs -q
+        if ($LASTEXITCODE -eq 0) { return $true }
+        Start-Sleep -Seconds 2
+    }
+    return $false
+}
+if (-not (Invoke-PipWithRetry @('install', '--upgrade', 'pip'))) {
+    throw 'pip upgrade failed (try: py -3 -m pip install --upgrade pip, then re-run)'
+}
+if (-not (Invoke-PipWithRetry @('install', 'fastapi', 'uvicorn[standard]', 'openai', 'pydantic', 'pyyaml', 'requests'))) {
+    throw 'pip install failed (check network, then re-run)'
+}
 
 # CLI wrappers
 $wrappers = @{
