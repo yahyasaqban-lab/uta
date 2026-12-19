@@ -19,7 +19,28 @@ $HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
 $Python = $null; $PyArgs = @()
 if (Get-Command py -ErrorAction SilentlyContinue) { $Python = 'py'; $PyArgs = @('-3') }
 elseif (Get-Command python -ErrorAction SilentlyContinue) { $Python = 'python' }
-if (-not $Python) { throw 'Python 3 is required. Install it with: winget install Python.Python.3.13' }
+
+# If Python is missing, try to auto-install via winget (built into Windows 10/11)
+if (-not $Python) {
+    Write-Host 'Python 3 not found — attempting automatic install via winget...'
+    $Winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($Winget) {
+        & winget install --id Python.Python.3.13 -e --accept-source-agreements --accept-package-agreements --silent
+        # Refresh PATH so the freshly-installed python is visible in this session
+        $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+        if (Get-Command py -ErrorAction SilentlyContinue) { $Python = 'py'; $PyArgs = @('-3') }
+        elseif (Get-Command python -ErrorAction SilentlyContinue) { $Python = 'python' }
+    }
+    if (-not $Python) {
+        throw @"
+Python 3 is required but was not found, and automatic install failed.
+Install it manually, then re-run this script:
+  winget install Python.Python.3.13
+or download from: https://www.python.org/downloads/
+"@
+    }
+    Write-Host "Python installed: $Python $($PyArgs -join ' ')"
+}
 
 New-Item -ItemType Directory -Force -Path $UtaHome, $BinDir | Out-Null
 
