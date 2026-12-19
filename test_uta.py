@@ -172,6 +172,12 @@ try:
     cfg_test = Config(Path(uta_dir))
     perm_cb = Permission(on_approve=lambda cmd, lvl: True)
     check(perm_cb.check("bash: echo hi", "dangerous") is True, "Permission callback approves non-interactively")
+    p2 = Permission()
+    check(p2.apply("bash: ls", "always") is True and "bash: ls" in p2.allowed, "Approval 'always' remembers the command")
+    check(p2.check("bash: ls", "dangerous") is True, "Remembered command is not asked again")
+    check(p2.apply("bash: rm x", "never") is False and p2.check("bash: rm x") is False, "Approval 'never' refuses from then on")
+    check(p2.apply("bash: pwd", "auto") is True and p2.mode == "allow", "Approval 'auto' turns on auto-approve")
+    check(Permission.CHOICES["A"] == "always" and Permission.CHOICES["a"] == "once", "Approval keys keep their case (A vs a)")
 
     reg = ToolRegistry(Path(uta_dir), perm_cb, cfg_test)
     tmap = reg.get_tool_map()

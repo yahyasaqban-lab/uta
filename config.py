@@ -76,7 +76,7 @@ KNOWN_PROVIDERS = {
 
 
 class Config:
-    """Hermes/OpenClaw-style layered config:
+    """Layered config:
     Layer 1: ~/.uta/config.yaml + ~/.uta/settings.json (global)
     Layer 2: ~/.uta/secrets.env (0600) + ~/.hermes/config.yaml + ~/hayula-agents/secrets.env
     Layer 3: .utarc / uta.yaml (per-project) + ~/.uta/SOUL.md & workspace AGENTS.md
@@ -125,7 +125,7 @@ class Config:
                 pass
 
     def _merge_yaml_dict(self, data: dict):
-        # Accept both nested Hermes/OpenClaw shape (model.provider, safety.mode, mcp.servers, gateways) and flat keys
+        # Accept both the nested shape (model.provider, safety.mode, mcp.servers, gateways) and flat keys
         if isinstance(data.get("model"), dict):
             m = data["model"]
             for k in ("provider", "model", "base_url", "temperature", "max_turns"):
@@ -364,7 +364,7 @@ class Config:
             for gw in yaml_dict.get("gateways", {}).values():
                 gw.pop("has_token", None)
             self.yaml_path.write_text(
-                "# Uta Configuration (Hermes / OpenClaw style)\n"
+                "# Uta Configuration\n"
                 "# Secrets & bot tokens live in ~/.uta/secrets.env (mode 0600)\n\n"
                 + yaml.safe_dump(yaml_dict, sort_keys=False, allow_unicode=True),
                 encoding="utf-8",
@@ -667,7 +667,7 @@ class Config:
         return discovered
 
     def doctor(self) -> dict:
-        """Hermes/OpenClaw-style comprehensive health & readiness report."""
+        """Comprehensive health & readiness report."""
         import shutil
 
         import local_models

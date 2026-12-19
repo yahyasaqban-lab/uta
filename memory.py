@@ -2,7 +2,7 @@
 
 Stores session notes across invocations.
 Uses daily markdown files + a curated long-term memory file.
-Similar to OpenClaw/AGENTS.md pattern.
+Follows the AGENTS.md pattern.
 
 Structure:
   ~/.uta/memory/YYYY-MM-DD.md   — daily notes

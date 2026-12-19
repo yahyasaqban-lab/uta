@@ -6,7 +6,7 @@ Turn Uta into an AI-native coding environment like Cursor, with deep Google Gemi
 ## Phases
 
 ### Phase 1: TUI Editor Mode (`uta --tui`)
-Like Cursor's terminal UI / Hermes Agent's Ink UI
+Like Cursor's terminal UI
 
 - [ ] **Ink-based React TUI** — Terminal UI framework (react + ink)
 - [ ] **Split-pane layout** — Chat | Editor | Diagnostics

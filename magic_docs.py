@@ -8,7 +8,6 @@ with new learnings from the conversation.
 
 MAGIC DOC headers give consent — files without them are never touched.
 
-Inspired by Hermes Agent's MagicDocs service.
 """
 
 import json, re, time

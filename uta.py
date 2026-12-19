@@ -22,7 +22,7 @@ Usage:
 Full docs: https://github.com/yahyasaqban-lab/uta
 """
 
-import os, sys, subprocess, re
+import os, sys, subprocess, re, time
 from pathlib import Path
 
 # Add uta directory to path
@@ -439,7 +439,7 @@ def main():
             print("🚀 Starting Uta daemon + Telegram bot...")
             dt = threading.Thread(target=start_daemon, args=(cwd,), daemon=True)
             dt.start()
-            import time; time.sleep(2)
+            time.sleep(2)
             from chat import TelegramAdapter
             adapter = TelegramAdapter()
             adapter.run_forever()
@@ -451,7 +451,7 @@ def main():
             print("🚀 Starting Uta daemon + chat...")
             dt = threading.Thread(target=start_daemon, args=(cwd,), daemon=True)
             dt.start()
-            import time; time.sleep(1)
+            time.sleep(1)
             from chat import TerminalAdapter
             adapter = TerminalAdapter()
             print("💬 Connected to daemon")
@@ -543,7 +543,7 @@ def main():
             from daemon import start_daemon
             dt = threading.Thread(target=start_daemon, args=(cwd,), daemon=True)
             dt.start()
-            import time; time.sleep(3)
+            time.sleep(3)
         run(port=port)
         return
 
@@ -826,7 +826,7 @@ def main():
         print(f"\n  \x1b[1mLocal LLM Servers\x1b[0m")
         for name, alive in rep["local_endpoints"].items():
             print(f"    {name:<16}: {ok(alive)}")
-        print(f"\n  \x1b[1mCloud Provider Keys\x1b[0m \x1b[90m(env + ~/.uta/secrets.env + Hayula + Hermes)\x1b[0m")
+        print(f"\n  \x1b[1mCloud Provider Keys\x1b[0m \x1b[90m(env + ~/.uta/secrets.env + Hayula)\x1b[0m")
         keys_line = "  ".join(
             f"{p}:{mark(has)}"
             for p, has in rep["cloud_keys"].items()
@@ -901,7 +901,7 @@ def main():
         from config import KNOWN_PROVIDERS
 
         print("\n\x1b[1;36m╔══════════════════════════════════════════════════════╗\x1b[0m")
-        print("\x1b[1;36m║   🐉 Uta Onboarding Wizard (Hermes / OpenClaw UX)    ║\x1b[0m")
+        print("\x1b[1;36m║   🐉 Uta Onboarding Wizard                           ║\x1b[0m")
         print("\x1b[1;36m╚══════════════════════════════════════════════════════╝\x1b[0m")
 
         prov_items = [
@@ -999,7 +999,7 @@ def main():
             ("discord",  "💬 Configure Discord Bot Gateway"),
             ("both",     "🌐 Configure both Telegram & Discord"),
         ]
-        gw_pick = _arrow_select("4/4 · Messaging Gateways (OpenClaw / Hermes style)", gw_opts, 0) or "skip"
+        gw_pick = _arrow_select("4/4 · Messaging Gateways", gw_opts, 0) or "skip"
         if gw_pick in ("telegram", "both"):
             t_tok = (getpass.getpass("  📱 TELEGRAM_BOT_TOKEN: ").strip() if sys.stdin.isatty() else input("  📱 TELEGRAM_BOT_TOKEN: ").strip())
             if t_tok:
@@ -1069,6 +1069,8 @@ def main():
             ("/model", "Pick a model (or press Ctrl+P)"),
             ("/models", "List models on every server Uta can reach"),
             ("/endpoint ", "Add / list / scan model servers on your network"),
+            ("/auto", "Auto-approve tool actions on/off (asks once, then stops asking)"),
+            ("/tokens", "Tokens, time and how full the model's context is"),
             ("/tools", "List registered agent tools"),
             ("/hayula ", "Delegate task to Hayula Agents"),
             ("/integrate", "Connect Uta MCP tools into Hayula Agents"),
@@ -1086,10 +1088,105 @@ def main():
             title = f"({ag.provider}/{ag.model}) — {cwd.name}"
             home = str(Path.home())
             where = "~" + str(cwd)[len(home):] if str(cwd).startswith(home) else str(cwd)
-            status = f"{ag.provider}/{ag.model} · ctrl+p model · / commands · ctrl+c quit · {where}"
-            return title, status
+            parts = [f"{ag.provider}/{ag.model}"]
+            ctx = _ctx_text(short=True)
+            if ctx:
+                parts.append(ctx)
+            if ag.perm.mode == "allow":
+                parts.append("⚡ auto-approve")
+            parts += ["ctrl+p model", "/ commands", "ctrl+c quit", where]
+            return title, " · ".join(parts)
+
+        def _k(n: int) -> str:
+            return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
+
+        def _ctx_text(short: bool = False) -> str:
+            used = ag.context_tokens() if len(ag.msg) > 1 else 0
+            win = ag.context_window()
+            if not used and not short:
+                return f"context empty{f' / {_k(win)}' if win else ''}"
+            if not used:
+                return ""
+            if win:
+                return f"ctx {_k(used)}/{_k(win)} ({used * 100 // win}%)"
+            return f"ctx ~{_k(used)}"
+
+        def _print_usage(elapsed: float, d_in: int, d_out: int, est_out: int, gen_time: float):
+            out = d_out or est_out
+            bits = [f"⏱ {elapsed:.1f}s"]
+            if d_in:
+                bits.append(f"↑ {_k(d_in)} in")
+            if out:
+                bits.append(f"↓ {'' if d_out else '~'}{_k(out)} out")
+                if gen_time > 0.3:
+                    bits.append(f"{out / gen_time:.0f} tok/s")
+            used, win = ag.context_tokens(), ag.context_window()
+            color = "\x1b[90m"
+            if win:
+                pct = used * 100 // win
+                bits.append(f"context {_k(used)} / {_k(win)} ({pct}%)")
+                if pct >= 100:
+                    color = "\x1b[31m"
+                elif pct >= 80:
+                    color = "\x1b[33m"
+            else:
+                bits.append(f"context ~{_k(used)}")
+            print(f"{color}  {' · '.join(bits)}\x1b[0m")
+            if win and used > win:
+                tip = ("raise it with OLLAMA_CONTEXT_LENGTH=32768 before `ollama serve`, "
+                       if ag.provider == "ollama" else "")
+                print(f"\x1b[31m  ⚠ Tokens exceeded: this chat is ~{_k(used)} tokens but {ag.model} holds {_k(win)}, "
+                      f"so it can no longer see the start.\x1b[0m")
+                print(f"\x1b[90m    /clear to start fresh, {tip}or Ctrl+P for a model with a bigger window.\x1b[0m")
+            elif win and used > win * 0.8:
+                print("\x1b[33m  ⚠ Context almost full — older messages get summarised soon. /clear starts fresh.\x1b[0m")
+
+        def _screen_approve(cmd: str, level: str) -> bool:
+            """Approval card in the pinned screen: one key, no Enter needed."""
+            from perm_cards import Approval, render_card
+            try:
+                card = render_card(Approval(tool=(cmd.split()[0].rstrip(":") if cmd.split() else "bash"),
+                                            level=level, command=cmd)).rsplit("\n", 1)[0]
+            except Exception:
+                card = f"⚠️ [{level}] {cmd[:120]}"
+            print("\n" + card)
+            print("  \x1b[1my\x1b[0m/Enter yes once · \x1b[1mA\x1b[0m always this · "
+                  "\x1b[1m!\x1b[0m auto-approve everything · \x1b[1mn\x1b[0m no · \x1b[1mN\x1b[0m never this")
+            while True:
+                k = screen.ask_key("Approve?  y yes · A always · ! auto-approve all · n no · N never")
+                k = {"\r": "", "\n": "", "esc": "n"}.get(k, k)
+                choice = ag.perm.CHOICES.get(k)
+                if choice:
+                    break
+            said = {
+                "once": "\x1b[32m  ✓ allowed\x1b[0m",
+                "always": "\x1b[32m  ✓ allowed — won't ask again for this command\x1b[0m",
+                "auto": "\x1b[32m  ⚡ auto-approve on — won't ask again this session (/auto off to undo)\x1b[0m",
+                "deny": "\x1b[31m  ✗ denied\x1b[0m",
+                "never": "\x1b[31m  ✗ denied — will refuse this command from now on\x1b[0m",
+            }[choice]
+            print(said)
+            ok = ag.perm.apply(cmd, choice)
+            if choice == "auto":
+                screen.set_title(*_titles())
+            return ok
+
+        def _repair_history():
+            """After Ctrl+C mid-task: every tool call needs a reply or the next request fails."""
+            for i in range(len(ag.msg) - 1, 0, -1):
+                m = ag.msg[i]
+                if m.get("role") == "assistant" and m.get("tool_calls"):
+                    have = {x.get("tool_call_id") for x in ag.msg[i + 1:] if x.get("role") == "tool"}
+                    for tc in m["tool_calls"]:
+                        if tc.get("id") not in have:
+                            ag.msg.append({"role": "tool", "tool_call_id": tc.get("id"),
+                                           "content": "(stopped by the user)"})
+                    return
+                if m.get("role") == "user":
+                    return
 
         if screen:
+            ag.perm.on_approve = _screen_approve
             t_title, t_status = _titles()
             screen.start(t_title, "Ask me anything, or tell me what to build. Type / for commands.", t_status)
         else:
@@ -1097,7 +1194,9 @@ def main():
 
         def _leave_screen():
             if screen:
+                screen.end_work()
                 screen.stop()
+                ag.perm.on_approve = None
 
         def _read_prompt() -> str:
             if screen:
@@ -1408,6 +1507,9 @@ def main():
                     print("  /models         List models grouped by server")
                     print("  /endpoint add <url> [name]   Add a server on another device (e.g. 192.168.1.20:11434)")
                     print("  /endpoint list | remove <name> | scan")
+                    print("  /auto [on|off]  Auto-approve tool actions (or press ! at an approval)")
+                    print("  /tokens         Tokens used, time, and how full the context is")
+                    print("  While Uta works you can keep typing: Enter queues it, Ctrl+C stops the task")
                     print("  /tools          List registered tools")
                     print("  /hayula <task>  Delegate task to Hayula Agents")
                     print("  /integrate      Connect Uta MCP tools into Hayula Agents")
@@ -1456,6 +1558,20 @@ def main():
                 if low == "/endpoint" or low.startswith("/endpoint "):
                     _endpoint_command(t.split()[1:])
                     continue
+                if low == "/auto" or low.startswith("/auto "):
+                    arg = low[5:].strip()
+                    on = (ag.perm.mode != "allow") if arg not in ("on", "off") else arg == "on"
+                    ag.perm.mode = "allow" if on else "ask"
+                    print("\x1b[32m⚡ Auto-approve ON — tool actions run without asking (/auto off to stop)\x1b[0m" if on
+                          else "\x1b[36m🛡  Auto-approve OFF — Uta asks before running commands\x1b[0m")
+                    continue
+                if low == "/tokens":
+                    c = ag.cost
+                    mins, secs = divmod(int(time.time() - c.start_time), 60)
+                    print(f"  Session: ↑ {_k(c.prompt_tokens)} in · ↓ {_k(c.completion_tokens)} out · "
+                          f"⏱ {mins}m {secs}s · " + ("free (local model)" if ag.is_local() else f"${c.total_cost:.4f}"))
+                    print(f"  {_ctx_text()}")
+                    continue
                 if low == "/tools":
                     print(ag.tools.list_tools())
                     continue
@@ -1476,11 +1592,22 @@ def main():
 
                 print()
                 started_stream = False
-                for ev in ag.run_events(t, reset=False):
+                t0 = time.time()
+                first_tok = last_tok = 0.0
+                streamed = 0
+                in0, out0 = ag.cost.prompt_tokens, ag.cost.completion_tokens
+                if screen:
+                    screen.begin_work()
+                try:
+                  for ev in ag.run_events(t, reset=False):
                     et = ev.get("type")
                     if et == "stream":
                         started_stream = True
-                        print(ev.get("content", ""), end="", flush=True)
+                        chunk = ev.get("content", "")
+                        last_tok = time.time()
+                        first_tok = first_tok or last_tok
+                        streamed += len(chunk)
+                        print(chunk, end="", flush=True)
                     elif et == "tool_start":
                         if started_stream:
                             print()
@@ -1495,7 +1622,24 @@ def main():
                         else:
                             print()
                     elif et == "error":
-                        print(f"\x1b[31m❌ {ev.get('message')}\x1b[0m")
+                        msg = str(ev.get("message"))
+                        print(f"\x1b[31m❌ {msg}\x1b[0m")
+                        ml = msg.lower()
+                        if any(w in ml for w in ("context length", "context window", "maximum context",
+                                                  "too many tokens", "prompt is too long", "context_length_exceeded")):
+                            print("\x1b[31m  ⚠ Tokens exceeded: the chat is bigger than this model can take. "
+                                  "/clear to start fresh, or Ctrl+P for a bigger model.\x1b[0m")
+                except KeyboardInterrupt:
+                    if started_stream:
+                        print()
+                    print("\x1b[33m⏹ Stopped. (Ctrl+C again at an empty prompt quits)\x1b[0m")
+                    _repair_history()
+                finally:
+                    if screen:
+                        screen.end_work()
+                gen = (last_tok - first_tok) if first_tok else 0.0
+                _print_usage(time.time() - t0, ag.cost.prompt_tokens - in0,
+                             ag.cost.completion_tokens - out0, streamed // 4, gen)
             except (KeyboardInterrupt, EOFError):
                 _leave_screen()
                 print("\n\x1b[90m👋 Bye!\x1b[0m")

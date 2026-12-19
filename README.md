@@ -316,9 +316,9 @@ uta menu        # Classic arrow-key launcher menu
 
 ---
 
-## 🧬 Hermes & OpenClaw-Style Config, `SOUL.md` & Gateway Hub
+## 🧬 Config, `SOUL.md` & Gateway Hub
 
-Uta uses a clean, human-readable configuration & identity layout (compatible with **Hermes Agent**, **OpenClaw**, and **Hayula Agents**):
+Uta uses a clean, human-readable configuration & identity layout (compatible with **Hayula Agents**):
 
 - **`~/.uta/config.yaml`** — human-readable YAML config (`model`, `safety`, `gateways`, `mcp.servers`). Never stores raw secrets.
 - **`~/.uta/secrets.env` (`0600`)** — private API keys & bot tokens (`TELEGRAM_BOT_TOKEN`, `DISCORD_BOT_TOKEN`, cloud keys), with automatic fallback to `~/hayula-agents/secrets.env` and `~/.hermes/config.yaml`.
@@ -377,6 +377,12 @@ Hello! What are we building today?
 ```
 
 Keys: `/` opens the command menu (`↑↓`, `Tab`, `Enter`), `↑↓` recalls history, `←→` / `Ctrl+A` / `Ctrl+E` move the cursor, `Ctrl+U` clears the line, `Ctrl+C` clears the line or quits. `PgUp` / `PgDn` (or `Shift+↑↓`) scroll back through the conversation; `Esc`, `End` or typing jumps back to the latest output. On a MacBook keyboard PgUp is `Fn+↑`. Set `UTA_CLASSIC=1` for the old line-by-line prompt.
+
+While Uta works you can keep typing: your text stays in the input box (it never mixes into the output), and `Enter` queues it to run next. `Ctrl+C` stops the current task without quitting.
+
+Approvals take one key: `y`/`Enter` yes once, `A` always for that command, `!` auto-approve everything for the rest of the session, `n` no, `N` never for that command. `/auto on|off` switches auto-approve any time; the status line shows `⚡ auto-approve` while it is on.
+
+After each reply a line shows the time, tokens in/out, speed and how full the model's context is, e.g. `⏱ 7.4s · ↑ 1.5k in · ↓ 66 out · 16 tok/s · context 800 / 8.0k (10%)`. It turns yellow near the limit and red with a "Tokens exceeded" warning past it. The window size is read from Ollama and LM Studio; set `context_window` in config to override. `/tokens` shows the session totals.
 
 ### Picking a model
 

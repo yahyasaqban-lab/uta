@@ -13,11 +13,13 @@ from __future__ import annotations
 import atexit
 import codecs
 import os
+import queue
 import re
 import select
 import shutil
 import signal
 import sys
+import threading
 import unicodedata
 
 BANNER = [
@@ -102,8 +104,9 @@ class _Tee:
         self._real = real
 
     def write(self, s):
-        self._screen._log_feed(s)
-        return self._real.write(s)
+        with self._screen._lock:  # never interleave with a footer redraw from the key thread
+            self._screen._log_feed(s)
+            return self._real.write(s)
 
     def flush(self):
         return self._real.flush()
@@ -136,6 +139,15 @@ class PinnedScreen:
         self._placeholder = "Type a message or / for commands"
         self._menu_w = 12
         self._note: str | None = None
+        # typing while the agent works: kept out of the output, shown in the input box
+        self._lock = threading.RLock()
+        self._ahead = ""            # what is typed so far
+        self._queued: list[str] = []  # lines sent with Enter while busy, run next
+        self._worker: threading.Thread | None = None
+        self._stop_keys: threading.Event | None = None
+        self._work_attrs = None
+        self._keyq: queue.Queue | None = None  # set while an approval waits for one key
+        self._asking: str | None = None
 
     # ── geometry ──────────────────────────────────────────────
 
@@ -289,19 +301,130 @@ class PinnedScreen:
         if status is not None:
             self.status = status
         if self.active:
-            self._w("\x1b7")
-            self._draw_header()
-            self._draw_footer()
-            self._w("\x1b8")
-            self._flush()
+            with self._lock:
+                self._w("\x1b7")
+                self._draw_header()
+                self._draw_footer()
+                self._w("\x1b8")
+                self._flush()
 
     def set_busy(self, busy: bool):
         self.busy = busy
+        self._redraw_footer()
+
+    def _redraw_footer(self):
         if self.active:
-            self._w("\x1b7")
-            self._draw_footer()
-            self._w("\x1b8")
-            self._flush()
+            with self._lock:
+                self._w("\x1b7")
+                self._draw_footer()
+                self._w("\x1b8")
+                self._flush()
+
+    # ── typing while the agent works ──────────────────────────
+
+    def begin_work(self):
+        """Agent starts: stop the terminal echoing keys into the output, and
+        collect them in the input box instead. Ctrl+C still interrupts."""
+        if not self.active or self._worker:
+            return
+        import termios
+        self.busy = True
+        try:
+            self._work_attrs = termios.tcgetattr(self._fd)
+            quiet = termios.tcgetattr(self._fd)
+            quiet[3] &= ~(termios.ECHO | termios.ICANON)  # ISIG stays on
+            quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+            termios.tcsetattr(self._fd, termios.TCSANOW, quiet)
+        except termios.error:
+            self._work_attrs = None
+        self._stop_keys = threading.Event()
+        self._worker = threading.Thread(target=self._key_loop, args=(self._stop_keys,), daemon=True)
+        self._worker.start()
+        self._redraw_footer()
+
+    def end_work(self):
+        if not self._worker:
+            return
+        import termios
+        self._stop_keys.set()
+        self._worker.join(1.0)
+        self._worker = None
+        if self._work_attrs is not None:
+            try:
+                termios.tcsetattr(self._fd, termios.TCSANOW, self._work_attrs)
+            except termios.error:
+                pass
+        self._work_attrs = None
+
+    def _key_loop(self, stop: threading.Event):
+        esc = ""  # partial escape sequence
+        while not stop.is_set():
+            try:
+                r, _, _ = select.select([self._fd], [], [], 0.1)
+                if not r:
+                    continue
+                data = os.read(self._fd, 1024)
+            except (OSError, ValueError):
+                return
+            text = self._decoder.decode(data)
+            for i, ch in enumerate(text):
+                if esc:
+                    esc += ch
+                    if len(esc) == 2 and ch not in "[O":
+                        esc = ""  # Alt+key: drop it
+                    elif len(esc) > 2 and "@" <= ch <= "~":
+                        esc = ""  # end of an arrow/function key: drop it
+                    continue
+                if ch == "\x1b":
+                    if i == len(text) - 1:  # a lone Esc
+                        self._key(ch)
+                    else:
+                        esc = ch
+                    continue
+                self._key(ch)
+            self._redraw_footer()
+
+    def _key(self, ch: str):
+        if self._keyq is not None:
+            self._keyq.put(ch)
+            return
+        if ch in ("\r", "\n"):
+            if self._ahead.strip():
+                self._queued.append(self._ahead)
+            self._ahead = ""
+        elif ch in ("\x7f", "\b"):
+            self._ahead = self._ahead[:-1]
+        elif ch == "\x15":
+            self._ahead = ""
+        elif ch >= " ":
+            self._ahead += ch
+
+    def ask_key(self, question: str) -> str:
+        """Wait for one key (used by approval prompts). Returns the key, "esc" for Esc."""
+        self._asking = question
+        self._redraw_footer()
+        try:
+            if self._worker:
+                q = self._keyq = queue.Queue()
+                while True:
+                    try:
+                        ch = q.get(timeout=0.2)
+                        break
+                    except queue.Empty:
+                        continue
+            else:
+                import termios, tty
+                old = termios.tcgetattr(self._fd)
+                try:
+                    tty.setcbreak(self._fd)
+                    ch = self._getch()
+                finally:
+                    termios.tcsetattr(self._fd, termios.TCSADRAIN, old)
+            return "esc" if ch == "\x1b" else ch
+        finally:
+            self._keyq = None
+            self._asking = None
+            self._redraw_footer()
 
     # ── footer (menu + input box + status) ────────────────────
 
@@ -323,9 +446,24 @@ class PinnedScreen:
         self._w(f"\x1b[{r};1H\x1b[2K{DIM}╭{'─' * (cols - 2)}╮{RESET}")
         r += 1
         input_row = r
-        if self.busy:
-            shown = f"{DIM}● working…{RESET}"
-            shown_w = _sw("● working…")
+        if self._asking:
+            q = _fit(self._asking, inner)
+            shown = f"\x1b[33m{q}{RESET}"
+            shown_w = _sw(q)
+            caret_col = None
+        elif self.busy:
+            label = "● working…" + (f" · {len(self._queued)} queued" if self._queued else "")
+            if self._ahead:
+                room = inner - _sw(label) - 4
+                typed = self._ahead
+                while _sw(typed) > room and typed:
+                    typed = typed[1:]  # keep the end of what is typed in view
+                shown = f"{DIM}{label}{RESET}  {CYAN}❯{RESET} {typed}"
+                shown_w = _sw(label) + 4 + _sw(typed)
+            else:
+                hint = "  (type ahead: Enter queues it)" if inner > _sw(label) + 32 else ""
+                shown = f"{DIM}{label}{hint}{RESET}"
+                shown_w = _sw(label + hint)
             caret_col = None
         else:
             pw = _sw(self._prompt) + 1
@@ -367,7 +505,7 @@ class PinnedScreen:
             row, col = self._output_cursor()  # consumes the saved cursor
             if row > new_bottom:
                 n = row - new_bottom
-                self._w(f"\x1b[{old_bottom};1H\x1b[{n}S")
+                self._w(f"\x1b[{old_bottom};1H" + "\n" * n)  # LF at the margin scrolls; works everywhere
                 row -= n
             self._w(f"\x1b[{row};{col}H\x1b7")  # save it again
         self._w(f"\x1b[{top};{new_bottom}r")
@@ -421,8 +559,13 @@ class PinnedScreen:
     def read(self) -> str:
         import termios, tty
 
+        self.end_work()
         old_attrs = termios.tcgetattr(self._fd)
-        buf, pos, sel = "", 0, 0
+        queued = self._queued.pop(0) if self._queued else None
+        buf = queued if queued is not None else self._ahead
+        if queued is None:
+            self._ahead = ""
+        pos, sel = len(buf), 0
         hist_i = len(self.history)
         self.busy = False
         try:
@@ -444,7 +587,7 @@ class PinnedScreen:
                 self._flush()
 
             render()
-            while True:
+            while queued is None:
                 ch = self._getch(0.2)
                 if self._resized:
                     self._resized = False

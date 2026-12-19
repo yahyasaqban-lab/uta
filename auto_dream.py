@@ -7,7 +7,6 @@ Runs automatically in the background when:
 Consolidates daily memory notes into the curated long-term memory file.
 Uses a forked agent to run the /dream prompt without interrupting the user.
 
-Inspired by Hermes Agent's autoDream service.
 """
 
 import json, time

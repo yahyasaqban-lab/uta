@@ -98,13 +98,13 @@ def render_card(a: Approval) -> str:
     if a.reason:
         lines.append(_colorize(f"│  why:   {a.reason[:47]:<47}│", a.level))
     lines.append(_colorize(f"└{bar}┘", a.level))
-    lines.append("  [a]llow  [A]lways  [d]eny  [D]eny always  [s]kip")
+    lines.append("  [y] yes  [A] always this  [!] auto-approve all  [n] no  [N] never this")
     return "\n".join(lines)
 
 
 def prompt(a: Approval, stdin=None) -> str:
     """Render card then read a decision. Returns one of:
-    'allow' | 'always' | 'deny' | 'deny_always' | 'skip'."""
+    'allow' | 'always' | 'auto' | 'deny' | 'deny_always' | 'skip'."""
     import sys
     print(render_card(a))
     reader = stdin or sys.stdin
@@ -113,5 +113,6 @@ def prompt(a: Approval, stdin=None) -> str:
     except EOFError:
         return "skip"
     return {
-        "a": "allow", "A": "always", "d": "deny", "D": "deny_always", "s": "skip",
+        "": "allow", "y": "allow", "a": "allow", "A": "always", "!": "auto",
+        "n": "deny", "d": "deny", "N": "deny_always", "D": "deny_always", "s": "skip",
     }.get(c, "skip")

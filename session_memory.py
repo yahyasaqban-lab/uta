@@ -6,7 +6,6 @@ main flow.
 
 Writes structured notes to ~/.uta/forked/session-memory/YYYY-MM-DD.md.
 
-Inspired by Hermes Agent's SessionMemory service.
 """
 
 import json
