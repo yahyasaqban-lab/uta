@@ -326,8 +326,8 @@ def _run_web_api(a, uta_dir, python):
 def main():
     import argparse
 
-    # Short subcommand aliases: `uta web`, `uta api`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`, `uta integrate`, `uta doctor`, `uta config`
-    _SHORT_CMDS = {"web", "api", "tui", "mcp", "setup", "models", "menu", "integrate", "doctor", "config", "status", "stop", "daemon", "chat"}
+    # Short subcommand aliases: `uta web`, `uta api`, `uta a2a`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`, `uta integrate`, `uta doctor`, `uta config`
+    _SHORT_CMDS = {"web", "api", "a2a", "tui", "mcp", "setup", "models", "menu", "integrate", "doctor", "config", "status", "stop", "daemon", "chat"}
     if len(sys.argv) >= 2 and sys.argv[1] in _SHORT_CMDS:
         sys.argv[1] = f"--{sys.argv[1]}"
 
@@ -390,9 +390,10 @@ def main():
     p.add_argument("--diff", nargs=2, metavar=("FILE_A", "FILE_B"), help="Show side-by-side diff")
     p.add_argument("--magic-doc-scan", help="Scan directory for MAGIC DOC files", metavar="DIR")
 
-    # Web GUI / API / MCP
+    # Web GUI / API / MCP / A2A
     p.add_argument("--web", action="store_true", help="Start API server + Web GUI (http://localhost:3000)")
     p.add_argument("--api", action="store_true", help="Start API server only (http://localhost:8765)")
+    p.add_argument("--a2a", action="store_true", help="Start A2A agent-to-agent HTTP server (http://localhost:8650)")
     p.add_argument("--mcp", action="store_true", help="Run as stdio MCP server for external AI agents")
     p.add_argument("--menu", action="store_true", help="Open classic arrow-key launcher menu")
     p.add_argument("--integrate", action="store_true", help="Register Uta MCP tools into ~/hayula-agents/config.yaml")
@@ -410,6 +411,14 @@ def main():
     if a.mcp:
         from mcp_server import serve_mcp
         serve_mcp(cwd, mode=mode)
+        return
+
+    if a.a2a:
+        import uvicorn
+        import a2a_server
+        a2a_port = int(os.environ.get("UTA_A2A_PORT", "8650"))
+        print(f"🤝 Uta A2A Server → http://0.0.0.0:{a2a_port} (/agent.json, /a2a/tasks)")
+        uvicorn.run(a2a_server.app, host="0.0.0.0", port=a2a_port)
         return
 
     def _integrate_hayula() -> None:

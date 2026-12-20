@@ -681,6 +681,7 @@ class Config:
             local_endpoints[name] = True
         local_endpoints["hayula_gateway"] = self._check_endpoint("http://localhost:3456/v1/models")
         local_endpoints["uta_api"] = self._check_endpoint("http://localhost:8765/api/health")
+        local_endpoints["a2a_server"] = self._check_endpoint("http://localhost:8650/health")
         for name, ep in self.get_endpoints().items():
             key = self.get_secret(ep["key_env"]) if ep.get("key_env") else None
             local_endpoints[f"{name} ({urlparse(ep['base_url']).netloc})"] = bool(
