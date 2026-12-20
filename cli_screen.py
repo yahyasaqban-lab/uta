@@ -20,6 +20,7 @@ import shutil
 import signal
 import sys
 import threading
+import time
 import unicodedata
 
 BANNER = [
@@ -146,6 +147,7 @@ class PinnedScreen:
         self._worker: threading.Thread | None = None
         self._stop_keys: threading.Event | None = None
         self._work_attrs = None
+        self._work_start: float = 0.0
         self._keyq: queue.Queue | None = None  # set while an approval waits for one key
         self._asking: str | None = None
 
@@ -332,6 +334,7 @@ class PinnedScreen:
         except ImportError:
             from win_compat import termios
         self.busy = True
+        self._work_start = time.time()
         try:
             self._work_attrs = termios.tcgetattr(self._fd)
             quiet = termios.tcgetattr(self._fd)
@@ -364,10 +367,15 @@ class PinnedScreen:
 
     def _key_loop(self, stop: threading.Event):
         esc = ""  # partial escape sequence
+        last_tick = int(time.time())
         while not stop.is_set():
             try:
                 r, _, _ = select.select([self._fd], [], [], 0.1)
                 if not r:
+                    now_tick = int(time.time())
+                    if now_tick != last_tick:
+                        last_tick = now_tick
+                        self._redraw_footer()
                     continue
                 data = os.read(self._fd, 1024)
             except (OSError, ValueError):
@@ -394,7 +402,15 @@ class PinnedScreen:
         if self._keyq is not None:
             self._keyq.put(ch)
             return
+        if ch == "\x1b":
+            signal.raise_signal(signal.SIGINT)
+            return
         if ch in ("\r", "\n"):
+            cmd = self._ahead.strip().lower()
+            if cmd in ("/abort", "/stop"):
+                self._ahead = ""
+                signal.raise_signal(signal.SIGINT)
+                return
             if self._ahead.strip():
                 self._queued.append(self._ahead)
             self._ahead = ""
@@ -461,7 +477,8 @@ class PinnedScreen:
             shown_w = _sw(q)
             caret_col = None
         elif self.busy:
-            label = "● working…" + (f" · {len(self._queued)} queued" if self._queued else "")
+            elapsed = int(time.time() - self._work_start) if self._work_start else 0
+            label = f"● working… {elapsed}s" + (f" · {len(self._queued)} queued" if self._queued else "")
             if self._ahead:
                 room = inner - _sw(label) - 4
                 typed = self._ahead
@@ -470,7 +487,7 @@ class PinnedScreen:
                 shown = f"{DIM}{label}{RESET}  {CYAN}❯{RESET} {typed}"
                 shown_w = _sw(label) + 4 + _sw(typed)
             else:
-                hint = "  (type ahead: Enter queues it)" if inner > _sw(label) + 32 else ""
+                hint = "  (Esc/Ctrl+C abort · Enter queues)" if inner > _sw(label) + 34 else ""
                 shown = f"{DIM}{label}{hint}{RESET}"
                 shown_w = _sw(label + hint)
             caret_col = None
@@ -697,6 +714,7 @@ class PinnedScreen:
             self.menu = []
             self._resize_footer(old_h, self._footer_rows())
             self.busy = True
+            self._work_start = time.time()
             self._draw_footer()
             self._w("\x1b8")
             self._w(f"\r\n{CYAN}❯{RESET} {buf}\r\n")

@@ -1078,6 +1078,9 @@ def main():
             ("/endpoint ", "Add / list / scan model servers on your network"),
             ("/auto", "Auto-approve tool actions on/off (asks once, then stops asking)"),
             ("/tokens", "Tokens, time and how full the model's context is"),
+            ("/queue ", "View, clear, or add queued messages (/queue clear | <text>)"),
+            ("/abort", "Stop current task or clear queued messages (Esc / Ctrl+C while busy)"),
+            ("/wait ", "Pause for N seconds (default 5, Ctrl+C to cancel)"),
             ("/tools", "List registered agent tools"),
             ("/hayula ", "Delegate task to Hayula Agents"),
             ("/integrate", "Connect Uta MCP tools into Hayula Agents"),
@@ -1099,6 +1102,9 @@ def main():
             ctx = _ctx_text(short=True)
             if ctx:
                 parts.append(ctx)
+            parts.append(f"⏱ {_fmt_dur(time.time() - ag.cost.start_time)}")
+            if ag.cost.prompt_tokens or ag.cost.completion_tokens:
+                parts.append(f"↑{_k(ag.cost.prompt_tokens)} ↓{_k(ag.cost.completion_tokens)}")
             if ag.perm.mode == "allow":
                 parts.append("⚡ auto-approve")
             parts += ["ctrl+p model", "/ commands", "ctrl+c quit", where]
@@ -1106,6 +1112,16 @@ def main():
 
         def _k(n: int) -> str:
             return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
+
+        def _fmt_dur(secs: float) -> str:
+            total = max(0, int(secs))
+            if total < 60:
+                return f"{total}s"
+            m, s = divmod(total, 60)
+            if m < 60:
+                return f"{m}m {s:02d}s"
+            h, m = divmod(m, 60)
+            return f"{h}h {m:02d}m"
 
         def _ctx_text(short: bool = False) -> str:
             used = ag.context_tokens() if len(ag.msg) > 1 else 0
@@ -1120,7 +1136,8 @@ def main():
 
         def _print_usage(elapsed: float, d_in: int, d_out: int, est_out: int, gen_time: float):
             out = d_out or est_out
-            bits = [f"⏱ {elapsed:.1f}s"]
+            sess = _fmt_dur(time.time() - ag.cost.start_time)
+            bits = [f"⏱ {elapsed:.1f}s (session {sess})"]
             if d_in:
                 bits.append(f"↑ {_k(d_in)} in")
             if out:
@@ -1519,7 +1536,10 @@ def main():
                     print("  /endpoint list | remove <name> | scan")
                     print("  /auto [on|off]  Auto-approve tool actions (or press ! at an approval)")
                     print("  /tokens         Tokens used, time, and how full the context is")
-                    print("  While Uta works you can keep typing: Enter queues it, Ctrl+C stops the task")
+                    print("  /queue [text]   View, clear (`/queue clear`), or add queued text")
+                    print("  /abort          Stop current task or clear queued messages")
+                    print("  /wait [sec]     Pause for N seconds (default 5)")
+                    print("  While Uta works you can keep typing: Enter queues it, Esc/Ctrl+C aborts")
                     print("  /tools          List registered tools")
                     print("  /hayula <task>  Delegate task to Hayula Agents")
                     print("  /integrate      Connect Uta MCP tools into Hayula Agents")
@@ -1577,10 +1597,51 @@ def main():
                     continue
                 if low == "/tokens":
                     c = ag.cost
-                    mins, secs = divmod(int(time.time() - c.start_time), 60)
                     print(f"  Session: ↑ {_k(c.prompt_tokens)} in · ↓ {_k(c.completion_tokens)} out · "
-                          f"⏱ {mins}m {secs}s · " + ("free (local model)" if ag.is_local() else f"${c.total_cost:.4f}"))
+                          f"⏱ {_fmt_dur(time.time() - c.start_time)} · "
+                          + ("free (local model)" if ag.is_local() else f"${c.total_cost:.4f}"))
                     print(f"  {_ctx_text()}")
+                    continue
+                if low in ("/abort", "/stop"):
+                    if screen and screen._queued:
+                        n_q = len(screen._queued)
+                        screen._queued.clear()
+                        print(f"\x1b[33m⏹ Cleared {n_q} queued message(s).\x1b[0m")
+                    else:
+                        print("\x1b[90m  Nothing running (press Esc or Ctrl+C while Uta is working to abort).\x1b[0m")
+                    continue
+                if low == "/queue" or low.startswith("/queue "):
+                    arg = t[6:].strip()
+                    if not screen:
+                        print("\x1b[90m  Queue is only available in the interactive pinned screen.\x1b[0m")
+                    elif arg.lower() == "clear":
+                        n_q = len(screen._queued)
+                        screen._queued.clear()
+                        print(f"\x1b[33m⏹ Cleared {n_q} queued message(s).\x1b[0m")
+                    elif arg:
+                        item = arg[4:].strip() if arg.lower().startswith("add ") else arg
+                        if item:
+                            screen._queued.append(item)
+                            print(f"\x1b[36m  Queued ({len(screen._queued)}):\x1b[0m {item}")
+                    elif not screen._queued:
+                        print("\x1b[90m  Queue is empty. Type while Uta works and press Enter, or `/queue <text>`.\x1b[0m")
+                    else:
+                        for idx_q, q_item in enumerate(screen._queued, 1):
+                            print(f"  {idx_q}. {q_item}")
+                    continue
+                if low == "/wait" or low.startswith("/wait "):
+                    arg = t[5:].strip()
+                    try:
+                        secs = max(1, min(300, int(float(arg)))) if arg else 5
+                    except ValueError:
+                        print("\x1b[33m  Usage: /wait [seconds]\x1b[0m")
+                        continue
+                    print(f"\x1b[90m⏳ Waiting {secs}s… (Ctrl+C to cancel)\x1b[0m", flush=True)
+                    try:
+                        time.sleep(secs)
+                        print("\x1b[90m✓ Wait complete.\x1b[0m")
+                    except KeyboardInterrupt:
+                        print("\x1b[33m⏹ Wait cancelled.\x1b[0m")
                     continue
                 if low == "/tools":
                     print(ag.tools.list_tools())
