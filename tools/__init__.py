@@ -80,6 +80,21 @@ class ToolRegistry:
                 return _msg
         except Exception:
             pass
+        # Optional shared hayula-stack deterministic policy & JSONL audit log
+        try:
+            import importlib.util as _ilu
+            _pol_path = Path(os.environ.get("HAYULA_STACK_HOME", str(Path.home() / ".hayula-stack"))) / "policy.py"
+            if _pol_path.is_file():
+                _spec = _ilu.spec_from_file_location("hayula_stack_policy", str(_pol_path))
+                if _spec and _spec.loader:
+                    _pm = _ilu.module_from_spec(_spec)
+                    _spec.loader.exec_module(_pm)
+                    _res = _pm.check_command(command)
+                    _pm.audit_log("uta", "bash", command, _res["decision"], _res["reason"])
+                    if _res["decision"] == "deny":
+                        return f"BLOCKED by shared policy: {_res['reason']}"
+        except Exception:
+            pass
         if not self.perm.check(f"bash: {command}", "dangerous"):
             return "DENIED by permission policy"
         effective_timeout = max(1, min(int(timeout), 300))

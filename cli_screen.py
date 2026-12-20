@@ -478,7 +478,12 @@ class PinnedScreen:
             caret_col = None
         elif self.busy:
             elapsed = int(time.time() - self._work_start) if self._work_start else 0
-            label = f"● working… {elapsed}s" + (f" · {len(self._queued)} queued" if self._queued else "")
+            _spin = ("✽", "✶", "✻", "✳", "✢", "·")
+            _verbs = ("Thinking", "Reasoning", "Crafting", "Analyzing", "Pondering", "Synthesizing", "Working", "Brewing")
+            tick = int((time.time() - self._work_start) * 4) if self._work_start else 0
+            glyph = _spin[tick % len(_spin)]
+            verb = _verbs[(elapsed // 3) % len(_verbs)]
+            label = f"{glyph} {verb}… ({elapsed}s" + (f" · {len(self._queued)} queued" if self._queued else "") + ")"
             if self._ahead:
                 room = inner - _sw(label) - 4
                 typed = self._ahead
