@@ -30,8 +30,8 @@ TOOL_TAGS = {
 
 RISK_LINES = {
     "safe": ["No side effects expected."],
-    "medium": ["Modifies state or local files."],
-    "dangerous": ["Destructive / irreversible / network-touching."],
+    "medium": ["Modifies local files or settings."],
+    "dangerous": ["Needs approval: may modify system, install, or use network."],
 }
 
 _ANSI_RESET = "\033[0m"
@@ -57,7 +57,8 @@ class Approval:
     @property
     def title(self) -> str:
         tag = TOOL_TAGS.get(self.tool, self.tool)
-        return f"{tag} · {self.level}"
+        label = "review" if self.level == "dangerous" else self.level
+        return f"{tag} · {label}"
 
     @property
     def icon(self) -> str:
