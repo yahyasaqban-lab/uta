@@ -4,13 +4,27 @@
 
 set -euo pipefail
 
+IS_TERMUX=0
+if [[ -n "${TERMUX_VERSION:-}" ]] || [[ "${PREFIX:-}" == *"com.termux"* ]]; then
+  IS_TERMUX=1
+fi
+
 REPO_URL="${UTA_REPO_URL:-https://github.com/yahyasaqban-lab/uta.git}"
 UTA_HOME="${UTA_HOME:-$HOME/.uta}"
 APP_DIR="$UTA_HOME/app"
 VENV_DIR="$UTA_HOME/venv"
-BIN_DIR="$HOME/.local/bin"
+if [[ "$IS_TERMUX" -eq 1 && -n "${PREFIX:-}" ]]; then
+  BIN_DIR="$PREFIX/bin"
+else
+  BIN_DIR="$HOME/.local/bin"
+fi
 
 echo "🐉 Installing Uta..."
+
+if [[ "$IS_TERMUX" -eq 1 ]]; then
+  echo "📱 Termux detected — ensuring python, curl, and unzip are installed..."
+  pkg install -y python curl unzip >/dev/null 2>&1 || true
+fi
 
 mkdir -p "$UTA_HOME" "$BIN_DIR"
 
@@ -64,7 +78,11 @@ if [[ ! -d "$VENV_DIR" ]]; then
 fi
 
 "$VENV_DIR/bin/pip" install --upgrade pip -q
-"$VENV_DIR/bin/pip" install fastapi "uvicorn[standard]" openai pydantic pyyaml requests -q
+if [[ "$IS_TERMUX" -eq 1 ]]; then
+  "$VENV_DIR/bin/pip" install fastapi uvicorn openai pydantic pyyaml requests -q
+else
+  "$VENV_DIR/bin/pip" install fastapi "uvicorn[standard]" openai pydantic pyyaml requests -q
+fi
 
 # Create clean CLI wrappers in ~/.local/bin
 cat > "$BIN_DIR/uta" << EOF
