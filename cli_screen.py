@@ -487,9 +487,14 @@ class PinnedScreen:
                 shown = f"{DIM}{label}{RESET}  {CYAN}❯{RESET} {typed}"
                 shown_w = _sw(label) + 4 + _sw(typed)
             else:
-                hint = "  (Esc/Ctrl+C abort · Enter queues)" if inner > _sw(label) + 34 else ""
+                hint_txt = "  (Esc/Ctrl+C abort · Enter queues)"
+                hint = hint_txt if inner >= _sw(label) + _sw(hint_txt) else ""
                 shown = f"{DIM}{label}{hint}{RESET}"
-                shown_w = _sw(label + hint)
+                shown_w = _sw(label) + _sw(hint)
+                if shown_w > inner:
+                    clipped = _fit(label + hint, inner)
+                    shown = f"{DIM}{clipped}{RESET}"
+                    shown_w = _sw(clipped)
             caret_col = None
         else:
             pw = _sw(self._prompt) + 1
