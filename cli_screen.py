@@ -58,6 +58,51 @@ def _cw(ch: str) -> int:
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
 
+# ── animated "working" status ─────────────────────────────
+# Lunar-phase spinner (one phase per frame, 4 frames/s) and a verb that changes
+# every 3 s, each verb in its own 256-colour shade. Arabic verbs are used when the
+# last prompt was Arabic; UTA_STATUS_LANG=ar|en forces one. NO_COLOR disables colour.
+MOON_PHASES = ("🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘")
+STATUS_VERBS = {
+    "en": (("Kindling", 208), ("Breathing", 44), ("Forging", 202),
+           ("Scouting", 114), ("Crafting", 141), ("Verifying", 75)),
+    "ar": (("يكتب", 75), ("يتدبّر", 141), ("يستنتج", 44), ("يبني", 208), ("يتحقق", 114)),
+}
+STATUS_FPS = 4
+VERB_SECONDS = 3
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+
+
+def _status_lang(text: str) -> str:
+    forced = os.environ.get("UTA_STATUS_LANG", "").strip().lower()
+    if forced in STATUS_VERBS:
+        return forced
+    return "ar" if _ARABIC_RE.search(text or "") else "en"
+
+
+def _status_parts(elapsed_f: float, lang: str) -> tuple[str, str, int]:
+    """Return (moon glyph, verb, 256-colour code) for `elapsed_f` seconds of work."""
+    verbs = STATUS_VERBS.get(lang) or STATUS_VERBS["en"]
+    glyph = MOON_PHASES[int(elapsed_f * STATUS_FPS) % len(MOON_PHASES)]
+    verb, color = verbs[int(elapsed_f // VERB_SECONDS) % len(verbs)]
+    return glyph, verb, color
+
+
+def _paint_verb(verb: str, color: int, frame: int) -> str:
+    """Colour the verb; Latin verbs get a bright letter sweeping across them.
+    Arabic stays one colour run so terminals keep its letters joined."""
+    if os.environ.get("NO_COLOR"):
+        return f"{DIM}{verb}…{RESET}"
+    base = f"\x1b[38;5;{color}m"
+    if _ARABIC_RE.search(verb):
+        return f"{base}{verb}…{RESET}"
+    hot = frame % (len(verb) + 4)  # a short pause after each sweep
+    out = []
+    for i, ch in enumerate(verb):
+        out.append(f"\x1b[1;97m{ch}{RESET}{base}" if i == hot else ch)
+    return f"{base}{''.join(out)}…{RESET}"
+
+
 def _sw(s: str) -> int:
     return sum(_cw(c) for c in s)
 
@@ -148,6 +193,7 @@ class PinnedScreen:
         self._stop_keys: threading.Event | None = None
         self._work_attrs = None
         self._work_start: float = 0.0
+        self._status_lang = _status_lang("")
         self._keyq: queue.Queue | None = None  # set while an approval waits for one key
         self._asking: str | None = None
 
@@ -367,12 +413,12 @@ class PinnedScreen:
 
     def _key_loop(self, stop: threading.Event):
         esc = ""  # partial escape sequence
-        last_tick = int(time.time())
+        last_tick = int(time.time() * STATUS_FPS)
         while not stop.is_set():
             try:
-                r, _, _ = select.select([self._fd], [], [], 0.1)
+                r, _, _ = select.select([self._fd], [], [], 0.05)
                 if not r:
-                    now_tick = int(time.time())
+                    now_tick = int(time.time() * STATUS_FPS)
                     if now_tick != last_tick:
                         last_tick = now_tick
                         self._redraw_footer()
@@ -477,24 +523,23 @@ class PinnedScreen:
             shown_w = _sw(q)
             caret_col = None
         elif self.busy:
-            elapsed = int(time.time() - self._work_start) if self._work_start else 0
-            _spin = ("✽", "✶", "✻", "✳", "✢", "·")
-            _verbs = ("Thinking", "Reasoning", "Crafting", "Analyzing", "Pondering", "Synthesizing", "Working", "Brewing")
-            tick = int((time.time() - self._work_start) * 4) if self._work_start else 0
-            glyph = _spin[tick % len(_spin)]
-            verb = _verbs[(elapsed // 3) % len(_verbs)]
-            label = f"{glyph} {verb}… ({elapsed}s" + (f" · {len(self._queued)} queued" if self._queued else "") + ")"
+            elapsed_f = (time.time() - self._work_start) if self._work_start else 0.0
+            elapsed = int(elapsed_f)
+            glyph, verb, color = _status_parts(elapsed_f, self._status_lang)
+            tail = f" ({elapsed}s" + (f" · {len(self._queued)} queued" if self._queued else "") + ")"
+            label = f"{glyph} {verb}…{tail}"  # plain text, used for width maths
+            painted = f"{glyph} {_paint_verb(verb, color, int(elapsed_f * STATUS_FPS))}{DIM}{tail}{RESET}"
             if self._ahead:
                 room = inner - _sw(label) - 4
                 typed = self._ahead
                 while _sw(typed) > room and typed:
                     typed = typed[1:]  # keep the end of what is typed in view
-                shown = f"{DIM}{label}{RESET}  {CYAN}❯{RESET} {typed}"
+                shown = f"{painted}  {CYAN}❯{RESET} {typed}"
                 shown_w = _sw(label) + 4 + _sw(typed)
             else:
                 hint_txt = "  (Esc/Ctrl+C abort · Enter queues)"
                 hint = hint_txt if inner >= _sw(label) + _sw(hint_txt) else ""
-                shown = f"{DIM}{label}{hint}{RESET}"
+                shown = f"{painted}{DIM}{hint}{RESET}"
                 shown_w = _sw(label) + _sw(hint)
                 if shown_w > inner:
                     clipped = _fit(label + hint, inner)
@@ -725,6 +770,7 @@ class PinnedScreen:
             self._resize_footer(old_h, self._footer_rows())
             self.busy = True
             self._work_start = time.time()
+            self._status_lang = _status_lang(buf)
             self._draw_footer()
             self._w("\x1b8")
             self._w(f"\r\n{CYAN}❯{RESET} {buf}\r\n")
