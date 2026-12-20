@@ -82,6 +82,9 @@ class ToolRegistry:
             pass
         if not self.perm.check(f"bash: {command}", "dangerous"):
             return "DENIED by permission policy"
+        effective_timeout = max(1, min(int(timeout), 300))
+        if effective_timeout < 180 and any(k in command for k in ("pip install", "npm install", "pkg install", "brew install", "apt install", "apt-get install", "uv pip")):
+            effective_timeout = 180
         try:
             r = subprocess.run(
                 command,
@@ -89,7 +92,7 @@ class ToolRegistry:
                 capture_output=True,
                 text=True,
                 cwd=str(self.cwd),
-                timeout=max(1, min(int(timeout), 300)),
+                timeout=effective_timeout,
             )
             out = (r.stdout or "") + (f"\n[stderr]\n{r.stderr}" if r.stderr else "")
             out = out.strip() or f"(exit code {r.returncode}, no output)"
@@ -97,7 +100,7 @@ class ToolRegistry:
                 out = f"[exit {r.returncode}]\n{out}"
             return out[:4000]
         except subprocess.TimeoutExpired:
-            return f"Command timed out after {timeout}s: {command}"
+            return f"Command timed out after {effective_timeout}s: {command}"
         except Exception as e:
             return f"Command error: {e}"
 
