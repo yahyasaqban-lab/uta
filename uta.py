@@ -1288,7 +1288,9 @@ def main():
                             for _ in range(shown_lines):
                                 sys.stdout.write("\n\x1b[2K")
                             sys.stdout.write("\x1b[u")
-                        sys.stdout.write(f"\r\x1b[2K\x1b[1;36m❯\x1b[0m {buf}\n")
+                        import shutil as _sh
+                        _cols = min(_sh.get_terminal_size((80, 24)).columns, 72)
+                        sys.stdout.write(f"\r\x1b[2K\x1b[2m{'─' * _cols}\x1b[0m\n\x1b[1;96m❯ {buf}\x1b[0m\n")
                         sys.stdout.flush()
                         return buf
                     elif ch == "\x03":
