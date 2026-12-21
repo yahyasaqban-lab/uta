@@ -431,6 +431,8 @@ TOOL: toolName("arg1", "arg2")"""
             return
 
         self.msg.append({"role": "user", "content": task})
+        _last_tool_sig = ""
+        _repeat_count = 0
 
         for turn in range(self.max_turns):
             if stop_event is not None and stop_event.is_set():
@@ -512,7 +514,16 @@ TOOL: toolName("arg1", "arg2")"""
                         reason = verdict.deny_reason or verdict.halt_reason or "blocked by hook"
                         result = f"[BLOCKED by hook] {reason}"
                     else:
-                        result = self._call_tool_kwargs(tname, kwargs)
+                        sig = f"{tname}:{json.dumps(kwargs, sort_keys=True, ensure_ascii=False)}"
+                        if sig == _last_tool_sig:
+                            _repeat_count += 1
+                        else:
+                            _last_tool_sig = sig
+                            _repeat_count = 1
+                        if _repeat_count >= 3:
+                            result = f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_repeat_count}x). Try a different URL/query/tool or answer the user with what you already have."
+                        else:
+                            result = self._call_tool_kwargs(tname, kwargs)
                     if verdict.allow and not verdict.halt:
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
@@ -559,7 +570,16 @@ TOOL: toolName("arg1", "arg2")"""
                         reason = verdict.deny_reason or verdict.halt_reason or "blocked by hook"
                         result = f"[BLOCKED by hook] {reason}"
                     else:
-                        result = self._call_tool_kwargs(tname, kwargs)
+                        sig = f"{tname}:{json.dumps(kwargs, sort_keys=True, ensure_ascii=False)}"
+                        if sig == _last_tool_sig:
+                            _repeat_count += 1
+                        else:
+                            _last_tool_sig = sig
+                            _repeat_count = 1
+                        if _repeat_count >= 3:
+                            result = f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_repeat_count}x). Try a different URL/query/tool or answer the user with what you already have."
+                        else:
+                            result = self._call_tool_kwargs(tname, kwargs)
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
                     rtxt = result[:1500] + ("..." if len(result) > 1500 else "")
