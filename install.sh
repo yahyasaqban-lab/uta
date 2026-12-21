@@ -64,7 +64,11 @@ else
     exit 1
   fi
   if [[ ! -d "$APP_DIR" ]]; then
-    unzip -q "$TMP_ZIP" -d "$TMP_DIR"
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q "$TMP_ZIP" -d "$TMP_DIR"
+    else
+      python3 -m zipfile -e "$TMP_ZIP" "$TMP_DIR"
+    fi
     EXTRACTED="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -1)"
     mv "$EXTRACTED" "$APP_DIR"
   fi
@@ -72,9 +76,26 @@ else
   echo "Source downloaded (HTTPS fallback)."
 fi
 
-# Create isolated venv and install runtime dependencies
+# Create isolated venv (clean up stale/partial venvs and bootstrap pip without sudo if ensurepip is missing)
+if [[ -d "$VENV_DIR" && ! -x "$VENV_DIR/bin/pip" ]]; then
+  echo "⚠️  Incomplete virtualenv detected at $VENV_DIR — recreating cleanly..."
+  rm -rf "$VENV_DIR"
+fi
+
 if [[ ! -d "$VENV_DIR" ]]; then
-  python3 -m venv "$VENV_DIR"
+  if ! python3 -m venv "$VENV_DIR"; then
+    echo "⚠️  ensurepip/python3-venv unavailable — bootstrapping pip without sudo..."
+    rm -rf "$VENV_DIR"
+    python3 -m venv --without-pip "$VENV_DIR"
+    TMP_PIP="$(mktemp /tmp/get-pip.XXXXXX.py)"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL -o "$TMP_PIP" https://bootstrap.pypa.io/get-pip.py
+    else
+      wget -q -O "$TMP_PIP" https://bootstrap.pypa.io/get-pip.py
+    fi
+    "$VENV_DIR/bin/python3" "$TMP_PIP" --quiet
+    rm -f "$TMP_PIP"
+  fi
 fi
 
 "$VENV_DIR/bin/pip" install --upgrade pip -q
