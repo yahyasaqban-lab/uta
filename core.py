@@ -393,34 +393,10 @@ or:
 TOOL: toolName("arg1", "arg2")"""
 
     def _index_skills(self) -> str:
-        """Index name + description from skills/*/SKILL.md without external deps."""
-        roots = [Path(__file__).parent / "skills", Path.home() / ".uta" / "skills"]
-        entries: dict[str, str] = {}
-        for root in roots:
-            if not root.is_dir():
-                continue
-            for skill_md in sorted(root.glob("*/SKILL.md")):
-                try:
-                    text = skill_md.read_text(encoding="utf-8", errors="ignore")
-                except OSError:
-                    continue
-                if not text.startswith("---"):
-                    continue
-                parts = text.split("---", 2)
-                if len(parts) < 3:
-                    continue
-                name, desc = skill_md.parent.name, ""
-                for line in parts[1].splitlines():
-                    if line.startswith("name:"):
-                        name = line.split(":", 1)[1].strip().strip("\"'")
-                    elif line.startswith("description:"):
-                        desc = line.split(":", 1)[1].strip().strip("\"'")
-                if name and desc:
-                    entries[name] = desc
-        if not entries:
-            return ""
-        lines = [f"  - **{k}**: {v}" for k, v in sorted(entries.items())]
-        return "\n\n## 📚 AVAILABLE SKILLS (read skills/<name>/SKILL.md on demand)\n" + "\n".join(lines)
+        """Index skill names + descriptions, scaled to the active context window."""
+        win = self.context_window()
+        max_chars = 2500 if (win and win <= 8192) else 16000
+        return self.tools.skill_tools.prompt_section(max_chars=max_chars)
 
     def run(self, task: str) -> str:
         print(f"\n{'='*50}\n  Uta v7.1.0 — {self.cwd.name}\n  Model: {self.model} ({self.provider})\n  {task[:80]}\n{'='*50}")

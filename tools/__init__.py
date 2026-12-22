@@ -8,6 +8,7 @@ from .files import FileTools
 from .git import GitTools
 from .web import WebTools
 from .mcp import MCPManager
+from .skills import SkillTools
 
 
 class ToolRegistry:
@@ -21,6 +22,7 @@ class ToolRegistry:
         self.git_tools = GitTools(cwd, perm)
         self.web_tools = WebTools()
         self.mcp = MCPManager(cfg)
+        self.skill_tools = SkillTools(self.cwd)
         self._mcp_tools_loaded = False
 
     def get_tool_map(self):
@@ -43,6 +45,9 @@ class ToolRegistry:
             # Web
             "web_search": self.web_tools.search,
             "web_fetch": self.web_tools.fetch,
+            # Skills
+            "use_skill": self.skill_tools.use_skill,
+            "list_skills": self.skill_tools.list_skills,
             # MCP
             "mcp_list": self.mcp.list_servers,
             "mcp_add": self.mcp.add_server,
