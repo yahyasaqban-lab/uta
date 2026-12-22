@@ -363,6 +363,7 @@ class Agent:
         soul_text = self.cfg.get_soul().strip()
         ws_docs = self.cfg.get_workspace_instructions().strip()
         ws_section = f"\n\n## 📖 WORKSPACE INSTRUCTIONS\n{ws_docs}" if ws_docs else ""
+        skills_section = self._index_skills()
 
         return f"""You are Uta, a friendly, sharp AI pair-programmer and coding agent running at {self.cwd} (Model: {provider}/{model}).
 
@@ -380,7 +381,7 @@ class Agent:
 - If you read a .env or credentials file, redact secrets as [REDACTED].
 
 ## 🏗️ HAYULA ECOSYSTEM
-{eco_section}
+{eco_section}{skills_section}
 
 ## AVAILABLE TOOLS
 {tools_desc}
@@ -390,6 +391,36 @@ If your model supports native tool/function calling, use it directly. Otherwise,
 <tool_call>{{"name": "toolName", "arguments": {{"arg": "value"}}}}</tool_call>
 or:
 TOOL: toolName("arg1", "arg2")"""
+
+    def _index_skills(self) -> str:
+        """Index name + description from skills/*/SKILL.md without external deps."""
+        roots = [Path(__file__).parent / "skills", Path.home() / ".uta" / "skills"]
+        entries: dict[str, str] = {}
+        for root in roots:
+            if not root.is_dir():
+                continue
+            for skill_md in sorted(root.glob("*/SKILL.md")):
+                try:
+                    text = skill_md.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                if not text.startswith("---"):
+                    continue
+                parts = text.split("---", 2)
+                if len(parts) < 3:
+                    continue
+                name, desc = skill_md.parent.name, ""
+                for line in parts[1].splitlines():
+                    if line.startswith("name:"):
+                        name = line.split(":", 1)[1].strip().strip("\"'")
+                    elif line.startswith("description:"):
+                        desc = line.split(":", 1)[1].strip().strip("\"'")
+                if name and desc:
+                    entries[name] = desc
+        if not entries:
+            return ""
+        lines = [f"  - **{k}**: {v}" for k, v in sorted(entries.items())]
+        return "\n\n## 📚 AVAILABLE SKILLS (read skills/<name>/SKILL.md on demand)\n" + "\n".join(lines)
 
     def run(self, task: str) -> str:
         print(f"\n{'='*50}\n  Uta v7.1.0 — {self.cwd.name}\n  Model: {self.model} ({self.provider})\n  {task[:80]}\n{'='*50}")
