@@ -214,6 +214,15 @@ try:
           "Skills — use_skill('dataset-curation') loads instructions & bundled check_dataset.py")
     trav_out = ext_reg.skill_tools.use_skill("xlsx", "../docx/SKILL.md")
     check(trav_out.startswith("Error:"), "Skills — blocks path traversal in bundled file lookup")
+    sp = ag.system_prompt()
+    check(f"{ag.provider}/{ag.model}" in sp and "UTA IDENTITY & SELF-KNOWLEDGE" in sp and "product-self-knowledge" in sp,
+          "Identity — system_prompt includes active provider/model, identity section & product-self-knowledge")
+    psk_out = ext_reg.skill_tools.use_skill("product-self-knowledge")
+    check("references/facts.md" in psk_out,
+          "Skills — use_skill('product-self-knowledge') lists references/facts.md")
+    facts_out = ext_reg.skill_tools.use_skill("product-self-knowledge", "references/facts.md")
+    check("7.2.2" in facts_out and "verified" in facts_out,
+          "Skills — product-self-knowledge facts.md includes verified Uta 7.2.2 facts")
 except Exception as e:
     check(False, f"Skills loader checks failed: {e}")
 print()
