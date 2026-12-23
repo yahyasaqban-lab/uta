@@ -218,3 +218,23 @@ export async function integrateHayula() {
   return apiFetch('/api/hayula/integrate', { method: 'POST' })
 }
 
+export async function uploadAttachment(payload) {
+  return apiFetch('/api/upload', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function transcribeVoice(payload) {
+  return apiFetch('/api/voice/transcribe', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function synthesizeSpeech(payload) {
+  return apiFetch('/api/voice/tts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}

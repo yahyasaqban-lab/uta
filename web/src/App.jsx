@@ -31,6 +31,8 @@ export default function App() {
   const [rightPanelWidth, setRightPanelWidth] = useState(360)
   const [bottomTab, setBottomTab] = useState('terminal')
   const [resizing, setResizing] = useState(null)
+  const [isCompact, setIsCompact] = useState(() => (typeof window !== 'undefined' ? window.innerWidth <= 900 : false))
+  const [mobileView, setMobileView] = useState('chat')
 
   // File & editor state
   const [files, setFiles] = useState([])
@@ -215,6 +217,7 @@ export default function App() {
       setFileContents(prev => ({ ...prev, [path]: content }))
       setOriginalContents(prev => ({ ...prev, [path]: content }))
       setDiffView(null)
+      setMobileView('editor')
       return content
     } catch (e) {
       console.error('Failed to open file:', e)
@@ -271,20 +274,46 @@ export default function App() {
   }, [currentFile, originalContents])
 
   // ===== CHAT =====
-  const sendMessage = useCallback((text) => {
-    if (!text.trim() || !chatWsRef.current) return
+  const sendMessage = useCallback((text, attachments = []) => {
+    const cleanText = String(text || '').trim()
+    const readyAtts = Array.isArray(attachments) ? attachments : []
+    if ((!cleanText && readyAtts.length === 0) || !chatWsRef.current) return
     const ws = chatWsRef.current
     if (ws.readyState !== WebSocket.OPEN) {
       setChatMessages(prev => [...prev, { sender: 'assistant', text: '⚠ Not connected to chat server.' }])
       return
     }
-    setChatMessages(prev => [...prev, { sender: 'user', text }])
+
+    const images = readyAtts.filter(a => a.kind === 'image' && a.dataUrl).map(a => a.dataUrl)
+    const contextNotes = readyAtts.map(a => {
+      if (a.preview_text) {
+        return `[Attached file: ${a.path || a.name}]\n\`\`\`\n${a.preview_text}\n\`\`\``
+      }
+      if (a.path) {
+        return `[Attached ${a.kind || 'file'}: ${a.path}]`
+      }
+      return `[Attached ${a.kind || 'file'}: ${a.name}]`
+    })
+    const agentMessage = [cleanText, ...contextNotes].filter(Boolean).join('\n\n')
+    const displayAtts = readyAtts.map(({ name, kind, size, dataUrl, path }) => ({ name, kind, size, dataUrl, path }))
+
+    setChatMessages(prev => [...prev, {
+      sender: 'user',
+      text: cleanText || (readyAtts.length > 0 ? `Attached ${readyAtts.length} item(s).` : ''),
+      attachments: displayAtts,
+    }])
     setIsStreaming(true)
     streamingTextRef.current = ''
     activeToolsRef.current = []
     setStreamingText('')
     setActiveTools([])
-    ws.send(JSON.stringify({ type: 'chat', message: text, model: chatModel, provider: chatProvider }))
+    ws.send(JSON.stringify({
+      type: 'chat',
+      message: agentMessage,
+      images,
+      model: chatModel,
+      provider: chatProvider,
+    }))
   }, [chatModel, chatProvider])
 
   const stopChat = useCallback(() => {
@@ -825,46 +854,85 @@ export default function App() {
     }
   }, [activity, files, currentFile, openFile, handleShowDiff, chatMessages, sendMessage, stopChat, streamingText, activeTools, pendingApproval, handleApprovalResponse, isStreaming, newChat, chatModel, chatProvider, availableModels, handleModelChange, permMode, temperature, handleSaveSettings, baseUrl, apiKeyInput, settingsMsg])
 
-  // ===== RESIZING =====
-  const handleMouseMove = useCallback((e) => {
+  // ===== RESIZING & RESPONSIVE LAYOUT =====
+  useEffect(() => {
+    const onResize = () => {
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      setIsCompact(vw <= 900)
+      setSidebarWidth(w => Math.max(180, Math.min(w, Math.max(220, vw - 360))))
+      setRightPanelWidth(w => Math.max(260, Math.min(w, Math.max(280, vw - 300))))
+      setBottomPanelHeight(h => Math.max(100, Math.min(h, Math.max(140, vh - 220))))
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const handlePointerMove = useCallback((e) => {
     if (!resizing) return
+    const pt = e.touches ? e.touches[0] : e
+    if (!pt) return
     if (resizing === 'sidebar') {
-      setSidebarWidth(Math.max(180, Math.min(500, e.clientX - 48)))
+      setSidebarWidth(Math.max(180, Math.min(520, pt.clientX - 48)))
     } else if (resizing === 'right') {
-      setRightPanelWidth(Math.max(260, Math.min(600, window.innerWidth - e.clientX)))
+      setRightPanelWidth(Math.max(260, Math.min(Math.max(320, window.innerWidth - 260), window.innerWidth - pt.clientX)))
     } else if (resizing === 'bottom') {
-      setBottomPanelHeight(Math.max(100, Math.min(500, window.innerHeight - e.clientY)))
+      setBottomPanelHeight(Math.max(100, Math.min(Math.max(160, window.innerHeight - 200), window.innerHeight - pt.clientY)))
     }
   }, [resizing])
 
-  const handleMouseUp = useCallback(() => setResizing(null), [])
+  const handlePointerUp = useCallback(() => setResizing(null), [])
 
   useEffect(() => {
     if (resizing) {
-      document.addEventListener('mousemove', handleMouseMove)
-      document.addEventListener('mouseup', handleMouseUp)
+      document.addEventListener('mousemove', handlePointerMove)
+      document.addEventListener('mouseup', handlePointerUp)
+      document.addEventListener('touchmove', handlePointerMove, { passive: true })
+      document.addEventListener('touchend', handlePointerUp)
       document.body.style.cursor = (resizing === 'sidebar' || resizing === 'right') ? 'ew-resize' : 'ns-resize'
       document.body.style.userSelect = 'none'
       return () => {
-        document.removeEventListener('mousemove', handleMouseMove)
-        document.removeEventListener('mouseup', handleMouseUp)
+        document.removeEventListener('mousemove', handlePointerMove)
+        document.removeEventListener('mouseup', handlePointerUp)
+        document.removeEventListener('touchmove', handlePointerMove)
+        document.removeEventListener('touchend', handlePointerUp)
         document.body.style.cursor = ''
         document.body.style.userSelect = ''
       }
     }
-  }, [resizing, handleMouseMove, handleMouseUp])
+  }, [resizing, handlePointerMove, handlePointerUp])
 
   const handleActivityChange = useCallback((nextAct) => {
+    if (isCompact) {
+      setMobileView(nextAct)
+      if (nextAct !== 'chat') setActivity(nextAct)
+      return
+    }
     if (nextAct === 'chat') {
       setRightPanelVisible(v => !v)
       return
     }
     setActivity(nextAct)
     setSidebarVisible(true)
+  }, [isCompact])
+
+  const handleMobileNav = useCallback((viewId) => {
+    setMobileView(viewId)
+    if (viewId === 'files' || viewId === 'search' || viewId === 'git' || viewId === 'hub' || viewId === 'settings') {
+      setActivity(viewId)
+    } else if (viewId === 'terminal') {
+      setBottomTab('terminal')
+    }
   }, [])
 
   // ===== RENDER =====
   const currentLang = currentFile ? getLang(currentFile) : 'plaintext'
+  const showDesktopSidebar = !isCompact && sidebarVisible
+  const showMobileSidebar = isCompact && ['files', 'search', 'git', 'hub', 'settings'].includes(mobileView)
+  const showMainArea = !isCompact || mobileView === 'editor' || mobileView === 'terminal'
+  const showRightChat = (!isCompact && rightPanelVisible) || (isCompact && mobileView === 'chat')
+  const showEditorPane = !isCompact || mobileView === 'editor'
+  const showBottomPane = !isCompact || mobileView === 'terminal'
 
   return (
     <div className="app-layout">
@@ -885,131 +953,178 @@ export default function App() {
         onAction={(actionId, text) => handleCodeAction(actionId, text)}
       />
 
+      {/* Mobile Navigation Bar (visible <= 900px) */}
+      <nav id="mobile-nav-bar" className="mobile-nav-bar" aria-label="Workspace views">
+        {[
+          { id: 'chat', label: 'Chat' },
+          { id: 'files', label: 'Files' },
+          { id: 'editor', label: 'Editor' },
+          { id: 'git', label: 'Git' },
+          { id: 'terminal', label: 'Term' },
+          { id: 'settings', label: 'Settings' },
+        ].map(item => (
+          <button
+            key={item.id}
+            id={`mobile-nav-${item.id}`}
+            type="button"
+            className={`mobile-nav-btn ${mobileView === item.id ? 'active' : ''}`}
+            onClick={() => handleMobileNav(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
       {/* Workspace Row */}
       <div className="workspace-row">
         {/* Activity Bar */}
-        <ActivityBar active={activity} onActivityChange={handleActivityChange} />
+        {!isCompact && <ActivityBar active={activity} onActivityChange={handleActivityChange} />}
 
         {/* Sidebar */}
-        {sidebarVisible && (
-          <div className="sidebar" style={{ width: sidebarWidth }}>
+        {(showDesktopSidebar || showMobileSidebar) && (
+          <div className="sidebar" style={isCompact ? undefined : { width: sidebarWidth }}>
             {sidebarContent}
           </div>
         )}
 
         {/* Sidebar resize handle */}
-        {sidebarVisible && (
+        {showDesktopSidebar && (
           <div
             className="resize-handle resize-handle-h"
             onMouseDown={() => setResizing('sidebar')}
+            onTouchStart={() => setResizing('sidebar')}
           />
         )}
 
         {/* Main Area */}
-        <div className="main-area">
-        {/* Tab Bar */}
-        <TabBar
-          tabs={openTabs}
-          activeTab={currentFile}
-          onSelectTab={selectTab}
-          onCloseTab={closeTab}
-        />
+        {showMainArea && (
+          <div className="main-area">
+            {/* Tab Bar */}
+            {showEditorPane && (
+              <TabBar
+                tabs={openTabs}
+                activeTab={currentFile}
+                onSelectTab={selectTab}
+                onCloseTab={closeTab}
+              />
+            )}
 
-        {/* Editor / Diff / Welcome */}
-        <div className="editor-container" style={{ height: `calc(100% - ${bottomPanelHeight}px)` }}>
-          {diffView ? (
-            <DiffViewer
-              original={diffOriginal}
-              modified={diffModified}
-              language={getLang(diffView)}
-              filePath={diffView}
-              onClose={closeDiff}
-            />
-          ) : currentFile ? (
-            <Editor
-              theme="vs-dark"
-              language={currentLang}
-              value={editorContent}
-              onChange={handleEditorChange}
-              onMount={handleEditorDidMount}
-              options={{
-                fontSize: 14,
-                fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                minimap: { enabled: true },
-                scrollBeyondLastLine: false,
-                lineNumbers: 'on',
-                renderWhitespace: 'selection',
-                tabSize: 2,
-                automaticLayout: true,
-                wordWrap: 'off',
-                cursorBlinking: 'smooth',
-                smoothScrolling: true,
-                cursorSmoothCaretAnimation: 'on',
-                bracketPairColorization: { enabled: true },
-                guides: { indentation: true, bracketPairs: true },
-                suggest: { showKeywords: true, showSnippets: true },
-                inlineSuggest: { enabled: true },
-                acceptSuggestionOnCommitCharacter: true,
-              }}
-            />
-          ) : (
-            <div className="welcome">
-              <pre className="welcome-logo">{UTA_LOGO}</pre>
-              <div className="welcome-title">Uta v7 — AI Coding Environment</div>
-              <div className="welcome-subtitle">Open a file from the explorer or ask the AI for help</div>
-              <div className="welcome-shortcuts">
-                {[
-                  { key: 'Ctrl+P', label: 'Quick Open' },
-                  { key: 'Ctrl+Shift+P', label: 'Command Palette' },
-                  { key: 'Ctrl+I', label: 'AI Inline Edit' },
-                  { key: 'Ctrl+`', label: 'Toggle Terminal' },
-                  { key: 'Ctrl+B', label: 'Toggle Sidebar' },
-                  { key: 'Ctrl+S', label: 'Save File' },
-                ].map(s => (
-                  <div key={s.key} className="shortcut">
-                    <div className="shortcut-key">{s.key}</div>
-                    <div className="shortcut-label">{s.label}</div>
+            {/* Editor / Diff / Welcome */}
+            {showEditorPane && (
+              <div
+                className="editor-container"
+                style={isCompact ? { height: '100%' } : { height: `calc(100% - ${bottomPanelHeight}px)` }}
+              >
+                {diffView ? (
+                  <DiffViewer
+                    original={diffOriginal}
+                    modified={diffModified}
+                    language={getLang(diffView)}
+                    filePath={diffView}
+                    onClose={closeDiff}
+                  />
+                ) : currentFile ? (
+                  <Editor
+                    theme="vs-dark"
+                    language={currentLang}
+                    value={editorContent}
+                    onChange={handleEditorChange}
+                    onMount={handleEditorDidMount}
+                    options={{
+                      fontSize: isCompact ? 13 : 14,
+                      fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+                      minimap: { enabled: !isCompact },
+                      scrollBeyondLastLine: false,
+                      lineNumbers: 'on',
+                      renderWhitespace: 'selection',
+                      tabSize: 2,
+                      automaticLayout: true,
+                      wordWrap: isCompact ? 'on' : 'off',
+                      cursorBlinking: 'smooth',
+                      smoothScrolling: true,
+                      cursorSmoothCaretAnimation: 'on',
+                      bracketPairColorization: { enabled: true },
+                      guides: { indentation: true, bracketPairs: true },
+                      suggest: { showKeywords: true, showSnippets: true },
+                      inlineSuggest: { enabled: true },
+                      acceptSuggestionOnCommitCharacter: true,
+                    }}
+                  />
+                ) : (
+                  <div className="welcome">
+                    <pre className="welcome-logo">{UTA_LOGO}</pre>
+                    <div className="welcome-title">Uta v7 — AI Coding Environment</div>
+                    <div className="welcome-subtitle">Open a file from the explorer or ask the AI for help</div>
+                    <div className="welcome-shortcuts">
+                      {[
+                        { key: 'Ctrl+P', label: 'Quick Open' },
+                        { key: 'Ctrl+Shift+P', label: 'Command Palette' },
+                        { key: 'Ctrl+I', label: 'AI Inline Edit' },
+                        { key: 'Ctrl+`', label: 'Toggle Terminal' },
+                        { key: 'Ctrl+B', label: 'Toggle Sidebar' },
+                        { key: 'Ctrl+S', label: 'Save File' },
+                      ].map(s => (
+                        <div key={s.key} className="shortcut">
+                          <div className="shortcut-key">{s.key}</div>
+                          <div className="shortcut-label">{s.label}</div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                ))}
+                )}
               </div>
-            </div>
-          )}
-        </div>
+            )}
 
-        {/* Bottom panel resize handle */}
-        <div
-          className="resize-handle resize-handle-v"
-          onMouseDown={() => setResizing('bottom')}
-        />
+            {/* Bottom panel resize handle */}
+            {!isCompact && (
+              <div
+                className="resize-handle resize-handle-v"
+                onMouseDown={() => setResizing('bottom')}
+                onTouchStart={() => setResizing('bottom')}
+              />
+            )}
 
-        {/* Bottom Panel */}
-        <div style={{ height: bottomPanelHeight, flexShrink: 0 }}>
-          <BottomPanel
-            tab={bottomTab}
-            onTabChange={setBottomTab}
-            terminalWs={terminalWsRef.current}
-            terminalConnected={terminalConnected}
-            chatMessages={chatMessages}
-            onSendMessage={sendMessage}
-            streamingText={streamingText}
-            isStreaming={isStreaming}
-            onNewChat={newChat}
-            model={chatModel}
-            onModelChange={setChatModel}
-            problems={problems}
-            outputText={outputText}
-          />
-        </div>
-      </div>
+            {/* Bottom Panel */}
+            {showBottomPane && (
+              <div style={isCompact ? { height: '100%', flex: 1 } : { height: bottomPanelHeight, flexShrink: 0 }}>
+                <BottomPanel
+                  tab={bottomTab}
+                  onTabChange={setBottomTab}
+                  terminalWs={terminalWsRef.current}
+                  terminalConnected={terminalConnected}
+                  chatMessages={chatMessages}
+                  onSendMessage={sendMessage}
+                  onStop={stopChat}
+                  streamingText={streamingText}
+                  activeTools={activeTools}
+                  pendingApproval={pendingApproval}
+                  onApprovalResponse={handleApprovalResponse}
+                  isStreaming={isStreaming}
+                  onNewChat={newChat}
+                  model={chatModel}
+                  provider={chatProvider}
+                  availableModels={availableModels}
+                  onModelChange={handleModelChange}
+                  currentFile={currentFile}
+                  problems={problems}
+                  outputText={outputText}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Right Agent Panel resize handle & panel */}
-        {rightPanelVisible && (
+        {showRightChat && (
           <>
-            <div
-              className="resize-handle resize-handle-h"
-              onMouseDown={() => setResizing('right')}
-            />
-            <div className="right-panel" style={{ width: rightPanelWidth }}>
+            {!isCompact && (
+              <div
+                className="resize-handle resize-handle-h"
+                onMouseDown={() => setResizing('right')}
+                onTouchStart={() => setResizing('right')}
+              />
+            )}
+            <div className="right-panel" style={isCompact ? undefined : { width: rightPanelWidth }}>
               <ChatPanel
                 messages={chatMessages}
                 onSend={sendMessage}
@@ -1026,7 +1141,7 @@ export default function App() {
                 onModelChange={handleModelChange}
                 currentFile={currentFile}
                 onApplyCode={handleApplyCode}
-                onClose={() => setRightPanelVisible(false)}
+                onClose={isCompact ? null : () => setRightPanelVisible(false)}
               />
             </div>
           </>
@@ -1040,13 +1155,13 @@ export default function App() {
         cursorPosition={cursorPosition}
         languages={currentLang}
         branch={currentBranch}
-        onBranchClick={() => setActivity('git')}
+        onBranchClick={() => handleMobileNav('git')}
         onPull={() => {
           fetch('/api/git/pull', { method: 'POST' })
             .then(() => fetchGitStatus().then(d => setCurrentBranch(d.branch || 'main')))
             .catch(() => {})
         }}
-        onModelClick={() => { setActivity('settings'); setSidebarVisible(true) }}
+        onModelClick={() => handleMobileNav('settings')}
         connectionStatus={status.ws}
       />
     </div>

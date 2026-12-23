@@ -53,9 +53,17 @@ def supported() -> bool:
 
 
 def _cw(ch: str) -> int:
-    if unicodedata.combining(ch):
+    cp = ord(ch)
+    if unicodedata.combining(ch) or 0xFE00 <= cp <= 0xFE0F:
         return 0
-    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    if (
+        unicodedata.east_asian_width(ch) in ("W", "F")
+        or 0x1F300 <= cp <= 0x1FAFF
+        or 0x23E9 <= cp <= 0x23FA
+        or cp in (0x26A0, 0x26A1)
+    ):
+        return 2
+    return 1
 
 
 # ── animated "working" status ─────────────────────────────
@@ -151,6 +159,7 @@ class _Tee:
 
     def write(self, s):
         with self._screen._lock:  # never interleave with a footer redraw from the key thread
+            self._screen._check_resize()
             self._screen._log_feed(s)
             return self._real.write(s)
 
@@ -173,6 +182,7 @@ class PinnedScreen:
         self.history: list[str] = []
         self._pending: list[str] = []
         self._resized = False
+        self._last_size: tuple[int, int] = (0, 0)
         self._fd = sys.stdin.fileno()
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._footer_drawn = 4
@@ -325,8 +335,19 @@ class PinnedScreen:
     def _on_resize(self, *_):
         self._resized = True
 
+    def _check_resize(self) -> bool:
+        if not self.active:
+            return False
+        if self._resized or self._size() != self._last_size:
+            self._resized = False
+            self._paint_all()
+            return True
+        return False
+
     def _paint_all(self):
         """Clear and draw header, conversation (from the transcript), footer."""
+        self._last_size = self._size()
+        self._resized = False
         top, bottom = self._region()
         self._w("\x1b[r\x1b[2J\x1b[H")
         self._draw_header()
@@ -340,9 +361,11 @@ class PinnedScreen:
     def _draw_header(self):
         _, cols = self._size()
         lines = self._header()
+        self._w("\x1b[?7l")
         for i, line in enumerate(lines, 1):
             self._w(f"\x1b[{i};1H\x1b[2K{line}")
         self._w(f"\x1b[{len(lines) + 1};1H\x1b[2K{DIM}{'─' * cols}{RESET}")
+        self._w("\x1b[?7h")
 
     def set_title(self, title: str, status: str | None = None):
         self.title = title
@@ -350,6 +373,8 @@ class PinnedScreen:
             self.status = status
         if self.active:
             with self._lock:
+                if self._check_resize():
+                    return
                 self._w("\x1b7")
                 self._draw_header()
                 self._draw_footer()
@@ -363,6 +388,8 @@ class PinnedScreen:
     def _redraw_footer(self):
         if self.active:
             with self._lock:
+                if self._check_resize():
+                    return
                 self._w("\x1b7")
                 self._draw_footer()
                 self._w("\x1b8")
@@ -416,6 +443,9 @@ class PinnedScreen:
         last_tick = int(time.time() * STATUS_FPS)
         while not stop.is_set():
             try:
+                if self._resized or self._size() != self._last_size:
+                    with self._lock:
+                        self._check_resize()
                 r, _, _ = select.select([self._fd], [], [], 0.05)
                 if not r:
                     now_tick = int(time.time() * STATUS_FPS)
@@ -503,6 +533,7 @@ class PinnedScreen:
         rows, cols = self._size()
         first = rows - self._footer_rows() + 1
         r = first
+        self._w("\x1b[?7l")
         for i, (cmd, desc) in enumerate(self.menu):
             on = i == sel
             mark = f"{CYAN}▶{RESET}" if on else " "
@@ -571,6 +602,7 @@ class PinnedScreen:
             self._w(f"\x1b[{r};1H\x1b[2K  \x1b[33m{_fit(note, cols - 3)}{RESET}")
         else:
             self._w(f"\x1b[{r};1H\x1b[2K  {DIM}{_fit(self.status, cols - 3)}{RESET}")
+        self._w("\x1b[?7h")
         self._footer_drawn = self._footer_rows()
         return (input_row, caret_col) if caret_col else None
 
@@ -763,6 +795,11 @@ class PinnedScreen:
                 render()
 
             # submit: back to the live view, close the menu, echo the line
+            if self._resized or self._size() != self._last_size:
+                self._resized = False
+                self.menu = []
+                self._paint_all()
+                self._w("\x1b7")
             if self.scroll:
                 self._scroll_by(-self.scroll)
             old_h = self._footer_rows()

@@ -5,8 +5,8 @@ import ChatPanel from './ChatPanel.jsx'
 export default function BottomPanel({
   tab, onTabChange,
   terminalWs, terminalConnected,
-  chatMessages, onSendMessage, streamingText, isStreaming,
-  onNewChat, model, onModelChange,
+  chatMessages, onSendMessage, onStop, streamingText, activeTools, pendingApproval, onApprovalResponse, isStreaming,
+  onNewChat, model, provider, availableModels, onModelChange, currentFile,
   problems, outputText,
 }) {
   const TABS = [
@@ -63,11 +63,18 @@ export default function BottomPanel({
           <ChatPanel
             messages={chatMessages}
             onSend={onSendMessage}
+            onStop={onStop}
             streamingText={streamingText}
+            activeTools={activeTools}
+            pendingApproval={pendingApproval}
+            onApprovalResponse={onApprovalResponse}
             isStreaming={isStreaming}
             onNewChat={onNewChat}
             model={model}
+            provider={provider}
+            availableModels={availableModels}
             onModelChange={onModelChange}
+            currentFile={currentFile}
           />
         )}
       </div>

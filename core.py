@@ -29,6 +29,25 @@ from hooks import HookRunner
 from memory import Memory
 from plan import PlanManager
 
+
+def _content_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return str(content or "")
+
+
+def _content_char_est(content) -> int:
+    if isinstance(content, list):
+        total = 0
+        for b in content:
+            if isinstance(b, dict):
+                total += len(str(b.get("text", ""))) if b.get("type") == "text" else 4000
+        return total
+    return len(str(content or ""))
+
+
 # ── Cost Tracking ──
 
 MODEL_COSTS = {
@@ -228,7 +247,7 @@ class Agent:
     def context_tokens(self) -> int:
         """Tokens the conversation takes now: the server's count when it gave one,
         else an estimate (about 4 characters per token)."""
-        est = sum(len(str(m.get("content") or "")) + len(json.dumps(m.get("tool_calls") or "")) for m in self.msg) // 4
+        est = sum(_content_char_est(m.get("content")) + len(json.dumps(m.get("tool_calls") or "")) for m in self.msg) // 4
         return max(self.cost.last_prompt, est) if self.cost.last_prompt else est
 
     def reset_history(self):
@@ -403,10 +422,10 @@ TOOL: toolName("arg1", "arg2")"""
         max_chars = 2500 if (win and win <= 8192) else 16000
         return self.tools.skill_tools.prompt_section(max_chars=max_chars)
 
-    def run(self, task: str) -> str:
+    def run(self, task: str, images: list[str] | None = None) -> str:
         print(f"\n{'='*50}\n  Uta v7.1.0 — {self.cwd.name}\n  Model: {self.model} ({self.provider})\n  {task[:80]}\n{'='*50}")
         final_text = ""
-        for ev in self.run_events(task, reset=True):
+        for ev in self.run_events(task, reset=True, images=images):
             etype = ev.get("type")
             if etype == "turn":
                 print(f"\n── Turn {ev['turn']}/{ev['max_turns']} ──")
@@ -425,7 +444,7 @@ TOOL: toolName("arg1", "arg2")"""
                 print(f"\n❌ {final_text}")
         return final_text
 
-    def run_events(self, task: str, reset: bool = False, stop_event=None):
+    def run_events(self, task: str, reset: bool = False, stop_event=None, images: list[str] | None = None):
         """Async-friendly event generator for CLI, WebSocket, and OpenAI-proxy consumers."""
         if reset or not self.msg:
             self.cost.reset()
@@ -436,13 +455,21 @@ TOOL: toolName("arg1", "arg2")"""
             self.msg[0] = {"role": "system", "content": self.system_prompt()}
 
         # Handle special commands
-        special_result = self._handle_special_commands(task)
+        special_result = self._handle_special_commands(task) if not images else None
         if special_result is not None:
             yield {"type": "done", "content": special_result, "model": self.model,
                    "provider": self.provider, "cost": self.cost.summary()}
             return
 
-        self.msg.append({"role": "user", "content": task})
+        valid_images = [img for img in (images or []) if isinstance(img, str) and img.strip()]
+        if valid_images:
+            user_content = [
+                {"type": "text", "text": task or "Analyze the attached image(s)."},
+                *[{"type": "image_url", "image_url": {"url": img}} for img in valid_images],
+            ]
+        else:
+            user_content = task
+        self.msg.append({"role": "user", "content": user_content})
         _last_tool_sig = ""
         _repeat_count = 0
 
@@ -465,7 +492,7 @@ TOOL: toolName("arg1", "arg2")"""
                         yield {"type": "error", "message": msg}
                         return
                     import urllib.request as ureq
-                    prompt_text = "\n".join(m["content"] for m in self.msg if m["role"] == "user" and m.get("content"))
+                    prompt_text = "\n".join(_content_text(m.get("content", "")) for m in self.msg if m["role"] == "user" and m.get("content"))
                     saif_data = json.dumps({
                         "prompt": prompt_text.strip(),
                         "model": "webapp",
@@ -659,7 +686,14 @@ TOOL: toolName("arg1", "arg2")"""
         except Exception as e:
             kwargs.pop("stream_options", None)
             err_l = str(e).lower()
-            if self._use_native_tools and ("tool" in err_l or "400" in err_l or "422" in err_l or "unsupported" in err_l):
+            has_multimodal = any(isinstance(m.get("content"), list) for m in self.msg)
+            if has_multimodal and any(k in err_l for k in ("image", "vision", "multimodal", "content", "400", "422", "unsupported")):
+                for m in self.msg:
+                    if isinstance(m.get("content"), list):
+                        m["content"] = _content_text(m["content"])
+                kwargs["messages"] = self.msg
+                stream = self.client.chat.completions.create(**kwargs)
+            elif self._use_native_tools and ("tool" in err_l or "400" in err_l or "422" in err_l or "unsupported" in err_l):
                 self._use_native_tools = False
                 kwargs.pop("tools", None)
                 stream = self.client.chat.completions.create(**kwargs)
@@ -747,7 +781,7 @@ TOOL: toolName("arg1", "arg2")"""
             return f"Tool error ({name}): {e}"
 
     def _maybe_compact(self, turn: int):
-        total_chars = sum(len(str(m.get("content", ""))) for m in self.msg)
+        total_chars = sum(_content_char_est(m.get("content")) for m in self.msg)
         is_local = self.is_local()
         default_thresh = 24000 if is_local or self.provider == "hayula_saif" else 60000
         threshold = int(self.cfg.get("compact_threshold", default_thresh))
@@ -1022,7 +1056,7 @@ TOOL: toolName("arg1", "arg2")"""
 
         key_actions = []
         for m in self.msg[2:]:
-            c = m.get("content", "")
+            c = _content_text(m.get("content", ""))
             if m["role"] == "assistant":
                 tools_used = re.findall(r'TOOL:\s*(\w+)', c, re.IGNORECASE)
                 if tools_used:

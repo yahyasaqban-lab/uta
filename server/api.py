@@ -13,12 +13,14 @@ Features:
 from __future__ import annotations
 
 import asyncio
+import base64
 import difflib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -64,8 +66,27 @@ app.add_middleware(
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = ""
     model: Optional[str] = None
+    provider: Optional[str] = None
+    images: list[str] = []
+
+
+class AttachmentUploadRequest(BaseModel):
+    filename: str
+    mime_type: str = ""
+    data_base64: str
+
+
+class VoiceTranscribeRequest(BaseModel):
+    audio_base64: str
+    mime_type: str = "audio/webm"
+    language: str = ""
+
+
+class VoiceTTSRequest(BaseModel):
+    text: str
+    voice: str = "alloy"
 
 
 class FileReadRequest(BaseModel):
@@ -287,9 +308,9 @@ async def chat(req: ChatRequest):
     if not agent:
         raise HTTPException(503, "Server not ready")
     try:
-        if req.model and req.model != agent.model:
-            agent.set_model(req.model)
-        result = await asyncio.to_thread(agent.run, req.message)
+        if (req.model and req.model != agent.model) or (req.provider and req.provider != agent.provider):
+            agent.set_model(req.model or agent.model, req.provider)
+        result = await asyncio.to_thread(agent.run, req.message, req.images)
         return {"response": result, "model": agent.model, "provider": agent.provider}
     except Exception as e:
         raise HTTPException(500, str(e))
@@ -301,6 +322,115 @@ async def reset_chat():
         raise HTTPException(503, "Server not ready")
     agent.reset_history()
     return {"status": "reset"}
+
+
+def _decode_base64_payload(data_b64: str) -> bytes:
+    raw_b64 = (data_b64 or "").strip()
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        return base64.b64decode(raw_b64, validate=False)
+    except Exception as e:
+        raise HTTPException(400, f"Invalid base64 payload: {e}")
+
+
+@app.post("/api/upload")
+async def upload_attachment(req: AttachmentUploadRequest):
+    raw = _decode_base64_payload(req.data_base64)
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Attachment exceeds 25 MB limit")
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(req.filename or "upload.bin").name) or "upload.bin"
+    upload_dir = cwd / ".uta" / "uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    dest = upload_dir / f"{int(time.time() * 1000)}_{safe_name}"
+    dest.write_bytes(raw)
+
+    mime = (req.mime_type or "").lower()
+    ext = dest.suffix.lower()
+    if mime.startswith("image/") or ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"):
+        kind = "image"
+    elif mime.startswith("audio/") or ext in (".webm", ".wav", ".mp3", ".m4a", ".ogg", ".flac"):
+        kind = "audio"
+    else:
+        kind = "binary"
+
+    preview_text = ""
+    if kind == "binary" and b"\x00" not in raw[:4096]:
+        try:
+            decoded = raw.decode("utf-8")
+            kind = "text"
+            preview_text = decoded[:6000]
+        except UnicodeDecodeError:
+            pass
+
+    return {
+        "name": safe_name,
+        "path": f".uta/uploads/{dest.name}",
+        "abs_path": str(dest),
+        "mime_type": req.mime_type,
+        "size": len(raw),
+        "kind": kind,
+        "preview_text": preview_text,
+    }
+
+
+@app.post("/api/voice/transcribe")
+async def voice_transcribe(req: VoiceTranscribeRequest):
+    raw = _decode_base64_payload(req.audio_base64)
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Audio exceeds 25 MB limit")
+
+    mime = (req.mime_type or "audio/webm").lower()
+    ext = ".wav" if "wav" in mime else ".mp3" if "mpeg" in mime or "mp3" in mime else ".m4a" if "mp4" in mime or "m4a" in mime else ".ogg" if "ogg" in mime else ".webm"
+    upload_dir = cwd / ".uta" / "uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    dest = upload_dir / f"voice_{int(time.time() * 1000)}{ext}"
+    dest.write_bytes(raw)
+    rel_path = f".uta/uploads/{dest.name}"
+
+    client = _get_llm_client()
+    if client is None:
+        return {"supported": False, "text": "", "saved_path": rel_path}
+
+    try:
+        stt_model = os.environ.get("UTA_STT_MODEL", "whisper-1")
+        with open(dest, "rb") as audio_file:
+            kwargs: dict[str, Any] = {"model": stt_model, "file": audio_file}
+            if req.language:
+                kwargs["language"] = req.language
+            res = await asyncio.to_thread(lambda: client.audio.transcriptions.create(**kwargs))
+        text = getattr(res, "text", "") or ""
+        return {"supported": True, "text": text, "saved_path": rel_path}
+    except Exception:
+        return {"supported": False, "text": "", "saved_path": rel_path}
+
+
+@app.post("/api/voice/tts")
+async def voice_tts(req: VoiceTTSRequest):
+    text = (req.text or "").strip()[:4000]
+    if not text:
+        return {"supported": False}
+    client = _get_llm_client()
+    if client is None:
+        return {"supported": False}
+    try:
+        tts_model = os.environ.get("UTA_TTS_MODEL", "tts-1")
+        res = await asyncio.to_thread(
+            lambda: client.audio.speech.create(model=tts_model, voice=req.voice or "alloy", input=text)
+        )
+        audio_bytes = getattr(res, "content", None)
+        if audio_bytes is None and hasattr(res, "read"):
+            audio_bytes = res.read()
+        if not audio_bytes:
+            return {"supported": False}
+        return {
+            "supported": True,
+            "audio_base64": base64.b64encode(audio_bytes).decode("ascii"),
+            "mime_type": "audio/mpeg",
+        }
+    except Exception:
+        return {"supported": False}
 
 
 @app.get("/api/daemon/status")
@@ -664,9 +794,9 @@ async def websocket_chat_enhanced(ws: WebSocket):
 
     sender_task = asyncio.create_task(sender_loop())
 
-    def run_agent_turn(user_message: str):
+    def run_agent_turn(user_message: str, images: list[str] | None = None):
         try:
-            for ev in agent.run_events(user_message, reset=False, stop_event=stop_event):
+            for ev in agent.run_events(user_message, reset=False, stop_event=stop_event, images=images):
                 loop.call_soon_threadsafe(event_q.put_nowait, ev)
         except Exception as exc:
             loop.call_soon_threadsafe(event_q.put_nowait, {"type": "error", "message": str(exc)})
@@ -697,9 +827,12 @@ async def websocket_chat_enhanced(ws: WebSocket):
                     ev.set()
                 continue
 
+            images = [str(x) for x in (msg.get("images") or []) if x]
             user_message = (msg.get("message") or "").strip()
-            if not user_message:
+            if not user_message and not images:
                 continue
+            if not user_message and images:
+                user_message = "Analyze the attached image(s)."
 
             req_model = msg.get("model")
             req_provider = msg.get("provider")
@@ -707,7 +840,7 @@ async def websocket_chat_enhanced(ws: WebSocket):
                 agent.set_model(req_model or agent.model, req_provider)
 
             stop_event.clear()
-            active_task = asyncio.create_task(asyncio.to_thread(run_agent_turn, user_message))
+            active_task = asyncio.create_task(asyncio.to_thread(run_agent_turn, user_message, images))
     except WebSocketDisconnect:
         stop_event.set()
         for ev, holder in list(pending_approvals.values()):

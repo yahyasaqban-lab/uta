@@ -223,8 +223,66 @@ try:
     facts_out = ext_reg.skill_tools.use_skill("product-self-knowledge", "references/facts.md")
     check("7.2.2" in facts_out and "verified" in facts_out,
           "Skills — product-self-knowledge facts.md includes verified Uta 7.2.2 facts")
+    check("3.2.0" in facts_out and "2.1.0" in facts_out and "Hayula Agents" in facts_out and "Hayula IDE" in facts_out,
+          "Skills — facts.md includes verified Hayula Agents 3.2.0 and Hayula IDE 2.1.0")
 except Exception as e:
     check(False, f"Skills loader checks failed: {e}")
+print()
+
+# 18. CLI screen width/DECAWM/resize & multimodal/voice API checks
+try:
+    import asyncio, base64, tempfile
+    import cli_screen
+    from core import _content_text, _content_char_est
+    import server.api as sapi
+
+    check(cli_screen._cw("⏱") == 2 and cli_screen._cw("🌑") == 2 and cli_screen._cw("\ufe0f") == 0,
+          "CLI screen — emoji/timer widths match mobile terminals")
+    ps = cli_screen.PinnedScreen([("/help", "Help")])
+    buf = []
+    ps._w = buf.append
+    ps._size = lambda: (24, 60)
+    ps.busy = True
+    ps._work_start = __import__("time").time()
+    ps._draw_footer()
+    joined = "".join(buf)
+    check("\x1b[?7l" in joined and "\x1b[?7h" in joined,
+          "CLI screen — _draw_footer disables and restores DECAWM auto-wrap")
+
+    # Resize while busy triggers live repaint
+    ps.active = True
+    ps._last_size = (24, 60)
+    ps._size = lambda: (18, 50)
+    ps._flush = lambda: None
+    repainted = ps._check_resize()
+    check(repainted and ps._last_size == (18, 50),
+          "CLI screen — _check_resize repaints immediately on size change")
+
+    blocks = [{"type": "text", "text": "hello"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]
+    check(_content_text(blocks) == "hello" and _content_char_est(blocks) == 4005,
+          "Core — multimodal content helpers extract text and estimate image tokens")
+
+    with tempfile.TemporaryDirectory() as td:
+        orig_cwd = sapi.cwd
+        sapi.cwd = Path(td)
+        try:
+            payload = base64.b64encode(b"print('hi')\n").decode("ascii")
+            up = asyncio.run(sapi.upload_attachment(sapi.AttachmentUploadRequest(
+                filename="../sample.py", mime_type="text/x-python", data_base64=payload
+            )))
+            check(up["kind"] == "text" and "print('hi')" in up["preview_text"] and up["path"].startswith(".uta/uploads/"),
+                  "API — /api/upload stores sanitized file and extracts text preview")
+            stt = asyncio.run(sapi.voice_transcribe(sapi.VoiceTranscribeRequest(
+                audio_base64=base64.b64encode(b"RIFFfake").decode("ascii"), mime_type="audio/webm"
+            )))
+            check("supported" in stt and stt["saved_path"].startswith(".uta/uploads/voice_"),
+                  "API — /api/voice/transcribe saves audio and degrades cleanly offline")
+            tts = asyncio.run(sapi.voice_tts(sapi.VoiceTTSRequest(text="hello")))
+            check("supported" in tts, "API — /api/voice/tts degrades cleanly offline")
+        finally:
+            sapi.cwd = orig_cwd
+except Exception as e:
+    check(False, f"CLI/multimodal/voice checks failed: {e}")
 print()
 
 # ── Summary ──
