@@ -203,12 +203,15 @@ try:
     ext_reg = ToolRegistry(Path("/tmp"), perm_cb, cfg_test)
     ext_list = ext_reg.skill_tools.list_skills()
     ext_lines = [l for l in ext_list.splitlines() if l.startswith("- ")]
-    check(len(ext_lines) >= 93, f"Skills — discovered {len(ext_lines)} skills from /tmp")
+    check(len(ext_lines) >= 116, f"Skills — discovered {len(ext_lines)} skills from /tmp")
     xlsx_out = ext_reg.skill_tools.use_skill("xlsx")
     check("# XLSX Workflow" in xlsx_out and "scripts/recalc.py" in xlsx_out,
           "Skills — use_skill('xlsx') loads instructions & bundled recalc.py")
     diag_out = ext_reg.skill_tools.use_skill("diagrams")
     check("# Diagrams and charts" in diag_out, "Skills — use_skill('diagrams') loads synced skill")
+    ds_out = ext_reg.skill_tools.use_skill("dataset-curation")
+    check("scripts/check_dataset.py" in ds_out and len(ds_out) > 200,
+          "Skills — use_skill('dataset-curation') loads instructions & bundled check_dataset.py")
     trav_out = ext_reg.skill_tools.use_skill("xlsx", "../docx/SKILL.md")
     check(trav_out.startswith("Error:"), "Skills — blocks path traversal in bundled file lookup")
 except Exception as e:
