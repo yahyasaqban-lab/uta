@@ -121,7 +121,12 @@ cat > "$BIN_DIR/uta-mcp" << EOF
 exec "$VENV_DIR/bin/python3" "$APP_DIR/mcp_server.py" "\$@"
 EOF
 
-chmod +x "$BIN_DIR/uta" "$BIN_DIR/uta-api" "$BIN_DIR/uta-mcp"
+cat > "$BIN_DIR/uta-ar" << EOF
+#!/usr/bin/env bash
+exec "$VENV_DIR/bin/python3" "$APP_DIR/arabic_terminal.py" "\$@"
+EOF
+
+chmod +x "$BIN_DIR/uta" "$BIN_DIR/uta-api" "$BIN_DIR/uta-mcp" "$BIN_DIR/uta-ar"
 
 # Ensure ~/.local/bin is in PATH for zsh/bash
 for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
@@ -131,5 +136,10 @@ for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
 done
 
 echo "✅ Uta installed from: $APP_DIR"
-echo "   Run: export PATH=\"\$HOME/.local/bin:\$PATH\""
-echo "   Then just type: uta"
+if [[ "$IS_TERMUX" -eq 1 ]]; then
+  echo "📱 Termux Arabic shaping & BiDi is enabled automatically in Uta (use /arabic or uta-ar)."
+  echo "   Just type: uta"
+else
+  echo "   Run: export PATH=\"\$HOME/.local/bin:\$PATH\""
+  echo "   Then just type: uta"
+fi

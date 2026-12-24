@@ -285,6 +285,93 @@ except Exception as e:
     check(False, f"CLI/multimodal/voice checks failed: {e}")
 print()
 
+# ── 12. Termux Arabic Terminal Engine ──
+try:
+    import io, time
+    import arabic_terminal as at
+    import cli_screen
+
+    # Shaping + Lam-Alef ligatures + combining marks stay attached to their base letter
+    shaped = at.reshape_arabic("لا سلام يتدبّر")
+    check("\uFEFB" in shaped and "\uFEFC" in shaped,
+          "Arabic — Lam-Alef ligatures shaped (isolated & final)")
+    vis_diac = at.format_inline("يتدبّر", base_dir="rtl")
+    check("\uFE91\u0651" in vis_diac and vis_diac.endswith("\uFEF3"),
+          "Arabic — diacritics stay attached to their base letter after RTL reorder")
+
+    # Mixed Arabic + English + numbers + CLI tokens + brackets
+    mixed = at.format_inline("الخطأ في main.py السطر 42")
+    check("main.py" in mixed and "42" in mixed and mixed.index("42") < mixed.index("main.py"),
+          "Arabic — mixed Arabic/English/numbers reorder cleanly in RTL")
+
+    cli_tok = at.format_inline("شغّل الأمر /arabic --web الآن")
+    check("/arabic" in cli_tok and "--web" in cli_tok,
+          "Arabic — CLI slash commands and flags stay intact inside Arabic text")
+
+    ltr_mix = at.format_inline("File: التقرير اليومي (2026)")
+    check(ltr_mix.startswith("File: ") and ltr_mix.endswith("(2026)"),
+          "Arabic — N0 paired brackets keep (2026) intact in LTR lines")
+
+    # Multi-line wrapping happens BEFORE BiDi reordering and right-aligns RTL rows
+    para = "هذا نص عربي طويل جداً يحتاج إلى الالتفاف على عدة أسطر في شاشة تيرمكس"
+    rows = at.format_rows(para, 26, align_rtl=True)
+    check(len(rows) >= 3 and all(at.display_width(r) == 26 for r in rows),
+          "Arabic — multi-line RTL paragraph wraps cleanly and right-aligns to width")
+
+    # PinnedScreen renders Arabic transcript, input box & status verb when arabic_fix=True
+    ps_ar = cli_screen.PinnedScreen([("/arabic", "toggle")], arabic_fix=True, arabic_align=True)
+    ps_ar._size = lambda: (20, 40)
+    ps_ar._log = ["مرحبا بالعالم"]
+    ar_rows = ps_ar._rows()
+    check(len(ar_rows) == 2 and "\uFEE3" in ar_rows[0] and at.display_width(ar_rows[0]) == 40,
+          "CLI screen — PinnedScreen shapes, reorders, and right-aligns Arabic transcript")
+    ar_buf = []
+    ps_ar._w = ar_buf.append
+    ps_ar._draw_footer(buf="مرحبا", pos=5)
+    check("ﺎﺒﺣﺮﻣ" in "".join(ar_buf),
+          "CLI screen — PinnedScreen shapes and reorders Arabic input box live")
+    ar_buf.clear()
+    ps_ar.busy = True
+    ps_ar._status_lang = "ar"
+    ps_ar._work_start = time.time()
+    ps_ar._draw_footer()
+    check("ﺐﺘﻜﻳ" in "".join(ar_buf),
+          "CLI screen — PinnedScreen shapes and reorders Arabic working status verb")
+
+    # ArabicStreamWrapper handles chunked streaming without corrupting non-Arabic lines
+    sink = io.StringIO()
+    wrap = at.ArabicStreamWrapper(sink, align_rtl=False)
+    wrap.write("hello world\n")
+    wrap.write("مرحبا ")
+    wrap.write("بالعالم\n")
+    out_stream = sink.getvalue()
+    check("hello world\n" in out_stream and "ﻢﻟﺎﻌﻟﺎﺑ ﺎﺒﺣﺮﻣ\n" in out_stream,
+          "Arabic — ArabicStreamWrapper streams ASCII untouched and shapes Arabic lines")
+
+    # Auto-detection respects TERMUX_VERSION & UTA_ARABIC_FIX
+    orig_tv = os.environ.get("TERMUX_VERSION")
+    orig_af = os.environ.get("UTA_ARABIC_FIX")
+    try:
+        os.environ.pop("UTA_ARABIC_FIX", None)
+        os.environ["TERMUX_VERSION"] = "0.118.1"
+        check(at.is_termux() and at.needs_arabic_fix("auto"),
+              "Arabic — auto-enables on Termux (TERMUX_VERSION)")
+        os.environ["UTA_ARABIC_FIX"] = "off"
+        check(not at.needs_arabic_fix("auto"),
+              "Arabic — UTA_ARABIC_FIX=off overrides auto detection")
+    finally:
+        if orig_tv is None:
+            os.environ.pop("TERMUX_VERSION", None)
+        else:
+            os.environ["TERMUX_VERSION"] = orig_tv
+        if orig_af is None:
+            os.environ.pop("UTA_ARABIC_FIX", None)
+        else:
+            os.environ["UTA_ARABIC_FIX"] = orig_af
+except Exception as e:
+    check(False, f"Arabic terminal checks failed: {e}")
+print()
+
 # ── Summary ──
 print("=" * 50)
 if errors == 0:

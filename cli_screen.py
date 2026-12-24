@@ -23,6 +23,8 @@ import threading
 import time
 import unicodedata
 
+import arabic_terminal
+
 BANNER = [
     "  ██╗   ██╗████████╗ █████╗ ",
     "  ██║   ██║╚══██╔══╝██╔══██╗",
@@ -55,6 +57,8 @@ def supported() -> bool:
 def _cw(ch: str) -> int:
     cp = ord(ch)
     if unicodedata.combining(ch) or 0xFE00 <= cp <= 0xFE0F:
+        return 0
+    if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
         return 0
     if (
         unicodedata.east_asian_width(ch) in ("W", "F")
@@ -96,14 +100,16 @@ def _status_parts(elapsed_f: float, lang: str) -> tuple[str, str, int]:
     return glyph, verb, color
 
 
-def _paint_verb(verb: str, color: int, frame: int) -> str:
+def _paint_verb(verb: str, color: int, frame: int, arabic_fix: bool = False) -> str:
     """Colour the verb; Latin verbs get a bright letter sweeping across them.
     Arabic stays one colour run so terminals keep its letters joined."""
+    is_ar = bool(_ARABIC_RE.search(verb))
+    disp = arabic_terminal.format_inline(verb, base_dir="rtl") if (arabic_fix and is_ar) else verb
     if os.environ.get("NO_COLOR"):
-        return f"{DIM}{verb}…{RESET}"
+        return f"{DIM}…{disp}{RESET}" if (arabic_fix and is_ar) else f"{DIM}{disp}…{RESET}"
     base = f"\x1b[38;5;{color}m"
-    if _ARABIC_RE.search(verb):
-        return f"{base}{verb}…{RESET}"
+    if is_ar:
+        return f"{base}…{disp}{RESET}" if arabic_fix else f"{base}{disp}…{RESET}"
     hot = frame % (len(verb) + 4)  # a short pause after each sweep
     out = []
     for i, ch in enumerate(verb):
@@ -160,6 +166,15 @@ class _Tee:
     def write(self, s):
         with self._screen._lock:  # never interleave with a footer redraw from the key thread
             self._screen._check_resize()
+            if self._screen.arabic_fix and (
+                arabic_terminal.has_arabic(self._screen._partial)
+                or arabic_terminal.has_arabic(s)
+            ):
+                self._screen._log_feed(s)
+                if self._screen.scroll == 0:
+                    self._screen._render_view()
+                    self._screen._flush()
+                return len(s)
             self._screen._log_feed(s)
             return self._real.write(s)
 
@@ -171,13 +186,20 @@ class _Tee:
 
 
 class PinnedScreen:
-    def __init__(self, slash_cmds: list[tuple[str, str]]):
+    def __init__(
+        self,
+        slash_cmds: list[tuple[str, str]],
+        arabic_fix: bool | None = None,
+        arabic_align: bool | None = None,
+    ):
         self.cmds = slash_cmds
         self.active = False
         self.title = ""
         self.subtitle = ""
         self.status = ""
         self.busy = False
+        self.arabic_fix = arabic_terminal.needs_arabic_fix() if arabic_fix is None else bool(arabic_fix)
+        self.arabic_align = arabic_terminal.arabic_align_enabled() if arabic_align is None else bool(arabic_align)
         self.menu: list[tuple[str, str]] = []
         self.history: list[str] = []
         self._pending: list[str] = []
@@ -206,6 +228,15 @@ class PinnedScreen:
         self._status_lang = _status_lang("")
         self._keyq: queue.Queue | None = None  # set while an approval waits for one key
         self._asking: str | None = None
+
+    def set_arabic(self, enabled: bool, align: bool | None = None):
+        """Toggle Termux/terminal Arabic shaping + BiDi and immediately repaint transcript."""
+        self.arabic_fix = bool(enabled)
+        if align is not None:
+            self.arabic_align = bool(align)
+        if self.active:
+            with self._lock:
+                self._paint_all()
 
     # ── geometry ──────────────────────────────────────────────
 
@@ -278,8 +309,14 @@ class PinnedScreen:
         _, cols = self._size()
         out: list[str] = []
         for line in self._log:
-            out.extend(_wrap(line, cols))
-        out.extend(_wrap(self._partial, cols))  # last row = where the cursor is
+            if self.arabic_fix and arabic_terminal.has_arabic(line):
+                out.extend(arabic_terminal.format_rows(line, cols, align_rtl=self.arabic_align))
+            else:
+                out.extend(_wrap(line, cols))
+        if self.arabic_fix and arabic_terminal.has_arabic(self._partial):
+            out.extend(arabic_terminal.format_rows(self._partial, cols, align_rtl=self.arabic_align))
+        else:
+            out.extend(_wrap(self._partial, cols))  # last row = where the cursor is
         return out
 
     def _render_view(self):
@@ -290,14 +327,17 @@ class PinnedScreen:
         self.scroll = max(0, min(self.scroll, len(rows) - h))
         end = len(rows) - self.scroll
         view = rows[max(0, end - h):end]
+        buf = ["\x1b[?7l"]
         for k in range(h):
-            self._w(f"\x1b[{top + k};1H\x1b[2K")
+            buf.append(f"\x1b[{top + k};1H\x1b[2K")
             if k < len(view):
-                self._w(view[k] + RESET)
+                buf.append(view[k] + RESET)
+        buf.append("\x1b[?7h")
         if self.scroll == 0:
             last_row = top + len(view) - 1
             col = min(_sw(_SGR.sub("", view[-1])) + 1, self._size()[1]) if view else 1
-            self._w(f"\x1b[{max(last_row, top)};{col}H\x1b7")
+            buf.append(f"\x1b[{max(last_row, top)};{col}H\x1b7")
+        self._w("".join(buf))
 
     def _scroll_by(self, delta: int):
         self.scroll = max(0, self.scroll + delta)
@@ -557,16 +597,26 @@ class PinnedScreen:
             elapsed_f = (time.time() - self._work_start) if self._work_start else 0.0
             elapsed = int(elapsed_f)
             glyph, verb, color = _status_parts(elapsed_f, self._status_lang)
+            disp_verb = (
+                arabic_terminal.format_inline(verb, base_dir="rtl")
+                if (self.arabic_fix and arabic_terminal.has_arabic(verb))
+                else verb
+            )
             tail = f" ({elapsed}s" + (f" · {len(self._queued)} queued" if self._queued else "") + ")"
-            label = f"{glyph} {verb}…{tail}"  # plain text, used for width maths
-            painted = f"{glyph} {_paint_verb(verb, color, int(elapsed_f * STATUS_FPS))}{DIM}{tail}{RESET}"
+            label = f"{glyph} {disp_verb}…{tail}"  # plain text, used for width maths
+            painted = f"{glyph} {_paint_verb(verb, color, int(elapsed_f * STATUS_FPS), arabic_fix=self.arabic_fix)}{DIM}{tail}{RESET}"
             if self._ahead:
                 room = inner - _sw(label) - 4
                 typed = self._ahead
                 while _sw(typed) > room and typed:
                     typed = typed[1:]  # keep the end of what is typed in view
-                shown = f"{painted}  {CYAN}❯{RESET} {typed}"
-                shown_w = _sw(label) + 4 + _sw(typed)
+                shown_typed = (
+                    arabic_terminal.format_inline(typed)
+                    if (self.arabic_fix and arabic_terminal.has_arabic(typed))
+                    else typed
+                )
+                shown = f"{painted}  {CYAN}❯{RESET} {shown_typed}"
+                shown_w = _sw(label) + 4 + _sw(shown_typed)
             else:
                 hint_txt = "  (Esc/Ctrl+C abort · Enter queues)"
                 hint = hint_txt if inner >= _sw(label) + _sw(hint_txt) else ""
@@ -580,16 +630,22 @@ class PinnedScreen:
         else:
             pw = _sw(self._prompt) + 1
             avail = inner - pw
-            before = buf[:pos]
-            # horizontal scroll: keep the caret visible
-            while _sw(before) > avail - 1 and before:
-                before = before[1:]
-            start = len(buf[:pos]) - len(before)
-            text = _fit(buf[start:], avail)
             hint = _fit(self._placeholder, avail)
-            shown = f"{CYAN}{self._prompt}{RESET} " + (text if buf else f"{DIM}{hint}{RESET}")
-            shown_w = pw + (_sw(text) if buf else _sw(hint))
-            caret_col = 3 + pw + _sw(before)
+            if buf and self.arabic_fix and arabic_terminal.has_arabic(buf):
+                text, caret_off = arabic_terminal.format_input_line(buf, pos, avail)
+                shown = f"{CYAN}{self._prompt}{RESET} " + text
+                shown_w = pw + _sw(text)
+                caret_col = 3 + pw + caret_off
+            else:
+                before = buf[:pos]
+                # horizontal scroll: keep the caret visible
+                while _sw(before) > avail - 1 and before:
+                    before = before[1:]
+                start = len(buf[:pos]) - len(before)
+                text = _fit(buf[start:], avail)
+                shown = f"{CYAN}{self._prompt}{RESET} " + (text if buf else f"{DIM}{hint}{RESET}")
+                shown_w = pw + (_sw(text) if buf else _sw(hint))
+                caret_col = 3 + pw + _sw(before)
         pad = max(inner - shown_w, 0)
         self._w(f"\x1b[{r};1H\x1b[2K{DIM}│{RESET} {shown}{' ' * pad} {DIM}│{RESET}")
         r += 1
@@ -810,8 +866,12 @@ class PinnedScreen:
             self._status_lang = _status_lang(buf)
             self._draw_footer()
             self._w("\x1b8")
-            self._w(f"\r\n{CYAN}❯{RESET} {buf}\r\n")
-            self._log_feed(f"\n{CYAN}❯{RESET} {buf}\n")
+            if self.arabic_fix and arabic_terminal.has_arabic(buf):
+                self._log_feed(f"\n{CYAN}❯{RESET} {buf}\n")
+                self._render_view()
+            else:
+                self._w(f"\r\n{CYAN}❯{RESET} {buf}\r\n")
+                self._log_feed(f"\n{CYAN}❯{RESET} {buf}\n")
             self._flush()
             if buf.strip() and (not self.history or self.history[-1] != buf):
                 self.history.append(buf)

@@ -22,7 +22,7 @@ Usage:
 Full docs: https://github.com/yahyasaqban-lab/uta
 """
 
-import os, sys, subprocess, re, time
+import os, sys, subprocess, re, time, shutil
 from pathlib import Path
 
 # Add uta directory to path
@@ -325,9 +325,12 @@ def _run_web_api(a, uta_dir, python):
 
 def main():
     import argparse
+    import arabic_terminal
 
-    # Short subcommand aliases: `uta web`, `uta api`, `uta a2a`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`, `uta integrate`, `uta doctor`, `uta config`
-    _SHORT_CMDS = {"web", "api", "a2a", "tui", "mcp", "setup", "models", "menu", "integrate", "doctor", "config", "status", "stop", "daemon", "chat"}
+    arabic_terminal.ensure_utf8_stdio()
+
+    # Short subcommand aliases: `uta web`, `uta api`, `uta a2a`, `uta tui`, `uta mcp`, `uta setup`, `uta models`, `uta menu`, `uta integrate`, `uta doctor`, `uta config`, `uta arabic`
+    _SHORT_CMDS = {"web", "api", "a2a", "tui", "mcp", "setup", "models", "menu", "integrate", "doctor", "config", "arabic", "status", "stop", "daemon", "chat"}
     if len(sys.argv) >= 2 and sys.argv[1] in _SHORT_CMDS:
         sys.argv[1] = f"--{sys.argv[1]}"
 
@@ -351,6 +354,7 @@ def main():
     p.add_argument("--setup", action="store_true", help="Interactive arrow-key onboarding wizard (provider, model, keys, gateways)")
     p.add_argument("--doctor", action="store_true", help="Run health & readiness check (local LLMs, keys, gateways, MCP, Hayula)")
     p.add_argument("--config", action="store_true", help="Show or manage config (path | get <key> | set <key> <val> | edit | soul)")
+    p.add_argument("--arabic", action="store_true", help="Configure/test Termux Arabic shaping & BiDi (on | off | auto | align | font | test)")
 
     # Daemon commands
     p.add_argument("--daemon", "-d", action="store_true", help="Start background daemon")
@@ -1051,12 +1055,86 @@ def main():
         print(f"  \x1b[1mHey! I'm Uta\x1b[0m \x1b[90m({ag.provider}/{ag.model}) — {cwd.name}\x1b[0m")
         print(f"  \x1b[90mAsk me anything, or tell me what to build. Type / for commands.\x1b[0m\n")
 
+    def _handle_arabic_command(args: list[str], screen_obj=None, stream_wrap=None):
+        sub = args[0].lower() if args else "status"
+        if sub in ("on", "off", "auto"):
+            cfg.set("arabic_fix", sub)
+            try:
+                cfg.save_global()
+            except OSError:
+                pass
+            active = arabic_terminal.needs_arabic_fix(sub)
+            if screen_obj is not None:
+                screen_obj.set_arabic(active)
+            elif stream_wrap is not None:
+                stream_wrap._enabled = active
+            print(f"  \x1b[32m✓ Arabic terminal fix: {sub}\x1b[0m (active: {'on' if active else 'off'})")
+            print("  مرحباً بك في أوتا (Uta) — الآن يمكنك قراءة العربية بوضوح في تيرمكس!")
+            return
+        if sub == "align":
+            arg = args[1].lower() if len(args) > 1 else ""
+            cur = arabic_terminal.arabic_align_enabled(cfg.get("arabic_align", True))
+            val = (not cur) if arg not in ("on", "off", "true", "false", "1", "0") else arg in ("on", "true", "1")
+            cfg.set("arabic_align", val)
+            try:
+                cfg.save_global()
+            except OSError:
+                pass
+            if screen_obj is not None:
+                screen_obj.set_arabic(screen_obj.arabic_fix, align=val)
+            elif stream_wrap is not None:
+                stream_wrap.align_rtl = val
+            print(f"  \x1b[32m✓ Arabic RTL alignment: {'right' if val else 'left'}\x1b[0m")
+            return
+        if sub == "font":
+            ok, msg = arabic_terminal.setup_termux_font()
+            print(("  \x1b[32m✓ " if ok else "  \x1b[33m⚠ ") + msg + "\x1b[0m")
+            return
+        if sub == "test":
+            w = max(shutil.get_terminal_size((60, 24)).columns, 20)
+            align_on = arabic_terminal.arabic_align_enabled(cfg.get("arabic_align", True))
+            samples = [
+                "مرحباً بك في أوتا (Uta) على تيرمكس!",
+                "الخطأ في ملف main.py السطر 42 — استخدم الأمر /arabic للتحكم.",
+                "هذه فقرة عربية طويلة لاختبار التفاف الأسطر بشكل طبيعي من اليمين إلى اليسار.",
+            ]
+            for s in samples:
+                if screen_obj is not None or stream_wrap is not None:
+                    print(s)
+                else:
+                    for row in arabic_terminal.format_rows(s, w, align_rtl=align_on):
+                        print(row)
+            return
+        # Default: show status + live preview
+        cfg_mode = str(cfg.get("arabic_fix", "auto"))
+        active = arabic_terminal.needs_arabic_fix(cfg_mode)
+        align_on = arabic_terminal.arabic_align_enabled(cfg.get("arabic_align", True))
+        env_ov = os.environ.get("UTA_ARABIC_FIX") or os.environ.get("UTA_RTL")
+        print(f"  \x1b[1mArabic Terminal Support\x1b[0m")
+        print(f"    Termux detected : {'yes' if arabic_terminal.is_termux() else 'no'}")
+        print(f"    Mode            : {cfg_mode}" + (f" (env override: {env_ov})" if env_ov else ""))
+        print(f"    Active          : {'on (shaping + BiDi)' if active else 'off (native terminal BiDi)'}")
+        print(f"    RTL alignment   : {'right' if align_on else 'left'}")
+        print("    Commands        : /arabic on | off | auto | align [on|off] | font | test")
+        print("    Tip             : If you see boxes (□□□), run `/arabic font` (or use `uta --web`).")
+        print("    Preview         :")
+        if screen_obj is not None or stream_wrap is not None:
+            print("    مرحباً بك في أوتا (Uta) — اختبار العربية في تيرمكس 100%")
+        else:
+            w = max(shutil.get_terminal_size((60, 24)).columns, 20)
+            for row in arabic_terminal.format_rows("مرحباً بك في أوتا (Uta) — اختبار العربية في تيرمكس 100%", w, align_rtl=align_on):
+                print(row)
+
     if a.doctor:
         _print_doctor(cfg)
         return
 
     if a.config:
         _handle_config_cli(cfg, a.task or [])
+        return
+
+    if a.arabic:
+        _handle_arabic_command(a.task or [])
         return
 
     if a.setup:
@@ -1067,7 +1145,12 @@ def main():
         _interactive_menu(cwd, UTA_DIR)
         return
 
+    _arabic_on = arabic_terminal.needs_arabic_fix(cfg.get("arabic_fix", "auto"))
+    _arabic_align = arabic_terminal.arabic_align_enabled(cfg.get("arabic_align", True))
+
     if a.task:
+        if _arabic_on and sys.stdout.isatty():
+            sys.stdout = arabic_terminal.ArabicStreamWrapper(sys.stdout, align_rtl=_arabic_align)
         from core import Agent
         ag = Agent(cwd=cwd, mode=mode, cfg=cfg)
         task_str = " ".join(a.task)
@@ -1082,6 +1165,7 @@ def main():
             ("/doctor", "Health check (LLMs, keys, gateways, MCP, Hayula)"),
             ("/config", "View ~/.uta/config.yaml settings"),
             ("/soul", "View or customize ~/.uta/SOUL.md persona"),
+            ("/arabic", "Termux Arabic shaping & BiDi (on | off | auto | align | font)"),
             ("/model", "Pick a model (or press Ctrl+P)"),
             ("/models", "List models on every server Uta can reach"),
             ("/endpoint ", "Add / list / scan model servers on your network"),
@@ -1101,7 +1185,16 @@ def main():
         ]
 
         import cli_screen
-        screen = cli_screen.PinnedScreen(_CLI_SLASH) if cli_screen.supported() else None
+        screen = (
+            cli_screen.PinnedScreen(_CLI_SLASH, arabic_fix=_arabic_on, arabic_align=_arabic_align)
+            if cli_screen.supported()
+            else None
+        )
+        classic_ar_wrap = None
+        if screen is None and sys.stdout.isatty():
+            classic_ar_wrap = arabic_terminal.ArabicStreamWrapper(sys.stdout, align_rtl=_arabic_align)
+            classic_ar_wrap._enabled = _arabic_on
+            sys.stdout = classic_ar_wrap
 
         def _titles():
             title = f"({ag.provider}/{ag.model}) — {cwd.name}"
@@ -1246,28 +1339,36 @@ def main():
             sel = 0
             shown_lines = 0
 
+            raw_out = getattr(sys.stdout, "_real", sys.stdout)
+
             def redraw():
                 nonlocal shown_lines
                 # Clear previously drawn menu lines below
                 if shown_lines > 0:
-                    sys.stdout.write(f"\x1b[s")
+                    raw_out.write("\x1b[s")
                     for _ in range(shown_lines):
-                        sys.stdout.write("\n\x1b[2K")
-                    sys.stdout.write("\x1b[u")
+                        raw_out.write("\n\x1b[2K")
+                    raw_out.write("\x1b[u")
                     shown_lines = 0
-                sys.stdout.write(f"\r\x1b[2K\x1b[1;36m❯\x1b[0m {buf}")
+                ar_active = bool(classic_ar_wrap and classic_ar_wrap._enabled)
+                disp = (
+                    arabic_terminal.format_inline(buf)
+                    if (ar_active and arabic_terminal.has_arabic(buf))
+                    else buf
+                )
+                raw_out.write(f"\r\x1b[2K\x1b[1;36m❯\x1b[0m {disp}")
                 if buf.startswith("/") and " " not in buf:
                     matches = [c for c in _CLI_SLASH if c[0].startswith(buf.lower())]
                     if matches:
                         idx = sel % len(matches)
-                        sys.stdout.write("\x1b[s")
+                        raw_out.write("\x1b[s")
                         for i, (cmd, desc) in enumerate(matches):
                             marker = "\x1b[1;36m▶\x1b[0m" if i == idx else " "
                             hl = "\x1b[36m" if i == idx else "\x1b[90m"
-                            sys.stdout.write(f"\n\x1b[2K  {marker} {hl}{cmd:<10}\x1b[0m \x1b[90m{desc}\x1b[0m")
+                            raw_out.write(f"\n\x1b[2K  {marker} {hl}{cmd:<10}\x1b[0m \x1b[90m{desc}\x1b[0m")
                         shown_lines = len(matches)
-                        sys.stdout.write("\x1b[u")
-                sys.stdout.flush()
+                        raw_out.write("\x1b[u")
+                raw_out.flush()
 
             try:
                 tty.setraw(fd)
@@ -1284,14 +1385,19 @@ def main():
                                     redraw()
                                     continue
                         if shown_lines > 0:
-                            sys.stdout.write("\x1b[s")
+                            raw_out.write("\x1b[s")
                             for _ in range(shown_lines):
-                                sys.stdout.write("\n\x1b[2K")
-                            sys.stdout.write("\x1b[u")
-                        import shutil as _sh
-                        _cols = min(_sh.get_terminal_size((80, 24)).columns, 72)
-                        sys.stdout.write(f"\r\x1b[2K\x1b[2m{'─' * _cols}\x1b[0m\n\x1b[1;96m❯ {buf}\x1b[0m\n")
-                        sys.stdout.flush()
+                                raw_out.write("\n\x1b[2K")
+                            raw_out.write("\x1b[u")
+                        _cols = min(shutil.get_terminal_size((80, 24)).columns, 72)
+                        ar_active = bool(classic_ar_wrap and classic_ar_wrap._enabled)
+                        disp_echo = (
+                            arabic_terminal.format_inline(buf)
+                            if (ar_active and arabic_terminal.has_arabic(buf))
+                            else buf
+                        )
+                        raw_out.write(f"\r\x1b[2K\x1b[2m{'─' * _cols}\x1b[0m\n\x1b[1;96m❯ {disp_echo}\x1b[0m\n")
+                        raw_out.flush()
                         return buf
                     elif ch == "\x03":
                         raise KeyboardInterrupt
@@ -1540,6 +1646,7 @@ def main():
                     print("  /doctor         Health check (local LLMs, keys, gateways, MCP, Hayula)")
                     print("  /config         Show ~/.uta/config.yaml settings")
                     print("  /soul           Show ~/.uta/SOUL.md persona (or `/soul edit`)")
+                    print("  /arabic         Termux Arabic shaping & BiDi (/arabic on|off|auto|align|font|test)")
                     print("  /model          Pick a model from every server Uta can reach (or Ctrl+P)")
                     print("  /model <text>   Switch by name, or open the picker filtered (e.g. /model qwen)")
                     print("  /models         List models grouped by server")
@@ -1570,6 +1677,10 @@ def main():
                 if low == "/soul" or low.startswith("/soul "):
                     parts = ["soul"] + t.split()[1:]
                     _handle_config_cli(cfg, parts)
+                    continue
+                if low == "/arabic" or low.startswith("/arabic "):
+                    parts = t.split()[1:]
+                    _handle_arabic_command(parts, screen_obj=screen, stream_wrap=classic_ar_wrap)
                     continue
                 if low == "/integrate":
                     _integrate_hayula()

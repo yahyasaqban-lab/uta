@@ -24,5 +24,6 @@ dev = ["pytest>=8.0.0"]
 
 [project.scripts]
 uta = "uta:main"
+uta-ar = "arabic_terminal:_cli_main"
 uta-mcp = "mcp_server:serve_mcp"
 uta-api = "server.api:main"

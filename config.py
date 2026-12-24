@@ -40,6 +40,8 @@ DEFAULT_SETTINGS = {
     "schedule_path": ".uta/schedule.json",
     "memory_dir": ".uta/memory",
     "plans_dir": ".uta/plans",
+    "arabic_fix": "auto",      # auto (enabled on Termux) | on | off
+    "arabic_align": True,      # right-align RTL paragraphs in terminal
 }
 
 # Known provider URLs and key env vars
