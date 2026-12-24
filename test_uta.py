@@ -372,6 +372,46 @@ except Exception as e:
     check(False, f"Arabic terminal checks failed: {e}")
 print()
 
+# ── 13. Idempotency, Live Activity & Bash Streaming/Timeout ──
+try:
+    import time as _time
+    import arabic_terminal as at
+    import cli_screen
+
+    shaped_once = at.format_inline("مرحبا بالعالم")
+    check(at.format_inline(shaped_once) == shaped_once,
+          "Arabic — format_inline is strictly idempotent on shaped text")
+
+    ps_act = cli_screen.PinnedScreen([("/arabic", "toggle")], arabic_fix=True, arabic_align=True)
+    ps_act._size = lambda: (20, 80)
+    act_buf = []
+    ps_act._w = act_buf.append
+    ps_act.busy = True
+    ps_act._status_lang = "en"
+    ps_act._work_start = _time.time()
+    ps_act.set_activity("bash: installing python-numpy")
+    ps_act._draw_footer()
+    check("installing python-numpy" in "".join(act_buf),
+          "CLI screen — PinnedScreen.set_activity renders live activity in footer")
+
+    # Live streaming callback
+    live_lines = []
+    reg.on_output = lambda name, line: live_lines.append((name, line))
+    out_stream = reg.bash('python3 -u -c "import time; print(\'step1\'); time.sleep(0.2); print(\'step2\')"', timeout=5)
+    reg.on_output = None
+    check("step1" in out_stream and "step2" in out_stream and any("step1" in l for _, l in live_lines),
+          "Bash — streams live stdout lines to on_output callback")
+
+    # Process-group timeout kills child holding stdout
+    t_start = _time.monotonic()
+    t_out = reg.bash('python3 -c "import subprocess, time; subprocess.Popen([\'sleep\', \'10\']); time.sleep(10)"', timeout=1)
+    elapsed_t = _time.monotonic() - t_start
+    check("timed out" in t_out.lower() and elapsed_t < 3.5,
+          f"Bash — kills orphaned child process group on timeout ({elapsed_t:.2f}s)")
+except Exception as e:
+    check(False, f"Live activity / Bash streaming checks failed: {e}")
+print()
+
 # ── Summary ──
 print("=" * 50)
 if errors == 0:

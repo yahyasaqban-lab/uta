@@ -63,13 +63,14 @@ else
     echo "❌ Neither curl nor wget found — install one, or install git and retry." >&2
     exit 1
   fi
-  if [[ ! -d "$APP_DIR" ]]; then
+  if [[ ! -d "$APP_DIR/.git" ]]; then
     if command -v unzip >/dev/null 2>&1; then
       unzip -q "$TMP_ZIP" -d "$TMP_DIR"
     else
       python3 -m zipfile -e "$TMP_ZIP" "$TMP_DIR"
     fi
     EXTRACTED="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -1)"
+    rm -rf "$APP_DIR"
     mv "$EXTRACTED" "$APP_DIR"
   fi
   rm -f "$TMP_ZIP"; rm -rf "$TMP_DIR"

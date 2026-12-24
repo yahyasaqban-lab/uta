@@ -144,7 +144,15 @@ export default function App() {
           setStreamingText(streamingTextRef.current)
         } else if (data.type === 'tool_start') {
           setIsStreaming(true)
-          const next = [...activeToolsRef.current, { id: data.id, name: data.name, args: data.args, status: 'running' }]
+          const next = [...activeToolsRef.current, { id: data.id, name: data.name, args: data.args, status: 'running', lastLine: '', liveLines: [] }]
+          activeToolsRef.current = next
+          setActiveTools(next)
+        } else if (data.type === 'tool_progress') {
+          const next = activeToolsRef.current.map(t =>
+            t.id === data.id
+              ? { ...t, lastLine: data.line || '', liveLines: [...(t.liveLines || []).slice(-11), data.line].filter(Boolean) }
+              : t
+          )
           activeToolsRef.current = next
           setActiveTools(next)
         } else if (data.type === 'tool_result') {

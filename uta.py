@@ -1791,6 +1791,8 @@ def main():
                 in0, out0 = ag.cost.prompt_tokens, ag.cost.completion_tokens
                 if screen:
                     screen.begin_work()
+                last_prog_print = 0.0
+                last_prog_line = ""
                 try:
                   for ev in ag.run_events(t, reset=False):
                     et = ev.get("type")
@@ -1805,16 +1807,35 @@ def main():
                         if started_stream:
                             print()
                             started_stream = False
+                        last_prog_line = ""
+                        if screen:
+                            screen.set_activity(f"{ev.get('name')} {ev.get('args', '')[:50]}")
                         print(f"  \x1b[36m🔧 {ev.get('name')}\x1b[0m\x1b[90m({ev.get('args', '')[:80]})\x1b[0m")
+                    elif et == "tool_progress":
+                        pline = str(ev.get("line") or "").strip()
+                        if pline:
+                            if screen:
+                                screen.set_activity(f"{ev.get('name')}: {pline[:65]}")
+                            now_p = time.time()
+                            if pline != last_prog_line and (now_p - last_prog_print) >= 0.35:
+                                last_prog_print = now_p
+                                last_prog_line = pline
+                                print(f"     \x1b[90m│ {pline[:110]}\x1b[0m")
                     elif et == "tool_result":
+                        if screen:
+                            screen.set_activity("")
                         res = ev.get("result", "").splitlines()[0] if ev.get("result") else ""
                         print(f"     \x1b[90m↳ {res[:120]}\x1b[0m")
                     elif et == "done":
+                        if screen:
+                            screen.set_activity("")
                         if not started_stream and ev.get("content"):
                             print(ev.get("content"))
                         else:
                             print()
                     elif et == "error":
+                        if screen:
+                            screen.set_activity("")
                         msg = str(ev.get("message"))
                         print(f"\x1b[31m❌ {msg}\x1b[0m")
                         ml = msg.lower()

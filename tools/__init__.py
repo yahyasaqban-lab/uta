@@ -1,7 +1,13 @@
 """Uta — Tool Registry + MCP Bridge"""
 
 import inspect
+import os
+import re
+import select
+import signal
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 from .files import FileTools
@@ -9,6 +15,8 @@ from .git import GitTools
 from .web import WebTools
 from .mcp import MCPManager
 from .skills import SkillTools
+
+_ANSI_STRIP_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
 class ToolRegistry:
@@ -24,6 +32,8 @@ class ToolRegistry:
         self.mcp = MCPManager(cfg)
         self.skill_tools = SkillTools(self.cwd)
         self._mcp_tools_loaded = False
+        self.on_output = None
+        self.stop_event = None
 
     def get_tool_map(self):
         """Return dict of name -> callable for all tools."""
@@ -73,6 +83,19 @@ class ToolRegistry:
                 pass
         return tm
 
+    @staticmethod
+    def _kill_proc_group(proc: subprocess.Popen) -> None:
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
     def bash(self, command: str, timeout: int = 30) -> str:
         """Execute a shell command in the workspace directory."""
         if not command or not command.strip():
@@ -105,24 +128,128 @@ class ToolRegistry:
         effective_timeout = max(1, min(int(timeout), 300))
         if effective_timeout < 180 and any(k in command for k in ("pip install", "npm install", "pkg install", "brew install", "apt install", "apt-get install", "uv pip")):
             effective_timeout = 180
+
+        env = dict(os.environ)
+        env["PYTHONUNBUFFERED"] = "1"
+        on_output = self.on_output
+        stop_event = self.stop_event
+        t0 = time.monotonic()
+        chunks: list[bytes] = []
+        partial_line = ""
+        last_emit = 0.0
+        timed_out = False
+        stopped = False
+
+        def emit_line(raw_line: str, force: bool = False) -> None:
+            nonlocal last_emit
+            if not on_output:
+                return
+            clean = _ANSI_STRIP_RE.sub("", raw_line).strip()
+            if not clean:
+                return
+            now = time.monotonic()
+            if force or (now - last_emit) >= 0.125:
+                last_emit = now
+                try:
+                    on_output("bash", clean[:160])
+                except Exception:
+                    pass
+
         try:
-            r = subprocess.run(
+            proc = subprocess.Popen(
                 command,
                 shell=True,
-                capture_output=True,
-                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 cwd=str(self.cwd),
-                timeout=effective_timeout,
+                env=env,
+                start_new_session=(os.name == "posix"),
             )
-            out = (r.stdout or "") + (f"\n[stderr]\n{r.stderr}" if r.stderr else "")
-            out = out.strip() or f"(exit code {r.returncode}, no output)"
-            if r.returncode != 0:
-                out = f"[exit {r.returncode}]\n{out}"
-            return out[:4000]
-        except subprocess.TimeoutExpired:
-            return f"Command timed out after {effective_timeout}s: {command}"
         except Exception as e:
             return f"Command error: {e}"
+
+        try:
+            assert proc.stdout is not None
+            if os.name == "posix":
+                fd = proc.stdout.fileno()
+                while True:
+                    if stop_event is not None and stop_event.is_set():
+                        stopped = True
+                        self._kill_proc_group(proc)
+                        break
+                    if (time.monotonic() - t0) > effective_timeout:
+                        timed_out = True
+                        self._kill_proc_group(proc)
+                        break
+                    r, _, _ = select.select([fd], [], [], 0.1)
+                    if r:
+                        data = os.read(fd, 4096)
+                        if not data:
+                            break
+                        chunks.append(data)
+                        text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+                        partial_line += text
+                        if "\n" in partial_line:
+                            lines = partial_line.split("\n")
+                            partial_line = lines.pop()
+                            for ln in lines:
+                                emit_line(ln)
+                        elif partial_line.strip():
+                            emit_line(partial_line)
+                    elif proc.poll() is not None:
+                        break
+            else:
+                def _reader():
+                    nonlocal partial_line
+                    for raw in iter(proc.stdout.readline, b""):
+                        chunks.append(raw)
+                        ln = raw.decode("utf-8", errors="replace")
+                        emit_line(ln)
+                th = threading.Thread(target=_reader, daemon=True)
+                th.start()
+                while th.is_alive():
+                    if stop_event is not None and stop_event.is_set():
+                        stopped = True
+                        self._kill_proc_group(proc)
+                        break
+                    if (time.monotonic() - t0) > effective_timeout:
+                        timed_out = True
+                        self._kill_proc_group(proc)
+                        break
+                    th.join(0.1)
+
+            if partial_line.strip():
+                emit_line(partial_line, force=True)
+        finally:
+            try:
+                if proc.stdout:
+                    proc.stdout.close()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:
+                self._kill_proc_group(proc)
+                try:
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    pass
+
+        out = b"".join(chunks).decode("utf-8", errors="replace").strip()
+        if len(out) > 4000:
+            out = out[:1500] + "\n...\n" + out[-2400:]
+
+        if stopped:
+            return "[stopped by user]" + (f"\n{out}" if out else "")
+        if timed_out:
+            msg = f"Command timed out after {effective_timeout}s: {command}"
+            return f"{msg}\n{out}" if out else msg
+
+        rc = proc.returncode if proc.returncode is not None else -1
+        out = out or f"(exit code {rc}, no output)"
+        if rc != 0:
+            out = f"[exit {rc}]\n{out}"
+        return out
 
     def get_openai_tools(self) -> list[dict]:
         """Generate OpenAI-compatible function-calling schemas for all registered tools."""

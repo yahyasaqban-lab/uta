@@ -198,6 +198,7 @@ class PinnedScreen:
         self.subtitle = ""
         self.status = ""
         self.busy = False
+        self.activity = ""
         self.arabic_fix = arabic_terminal.needs_arabic_fix() if arabic_fix is None else bool(arabic_fix)
         self.arabic_align = arabic_terminal.arabic_align_enabled() if arabic_align is None else bool(arabic_align)
         self.menu: list[tuple[str, str]] = []
@@ -425,6 +426,11 @@ class PinnedScreen:
         self.busy = busy
         self._redraw_footer()
 
+    def set_activity(self, text: str):
+        self.activity = " ".join((text or "").split())
+        if self.active and self.busy:
+            self._redraw_footer()
+
     def _redraw_footer(self):
         if self.active:
             with self._lock:
@@ -462,6 +468,7 @@ class PinnedScreen:
         self._redraw_footer()
 
     def end_work(self):
+        self.activity = ""
         if not self._worker:
             return
         try:
@@ -617,6 +624,26 @@ class PinnedScreen:
                 )
                 shown = f"{painted}  {CYAN}❯{RESET} {shown_typed}"
                 shown_w = _sw(label) + 4 + _sw(shown_typed)
+            elif self.activity:
+                abort_txt = " · Esc abort"
+                avail_act = inner - _sw(label) - 3
+                if avail_act >= _sw(abort_txt) + 12:
+                    act_txt = _fit(self.activity, avail_act - _sw(abort_txt))
+                    hint_tail = abort_txt
+                else:
+                    act_txt = _fit(self.activity, max(avail_act, 0))
+                    hint_tail = ""
+                if act_txt:
+                    shown_act = (
+                        arabic_terminal.format_inline(act_txt)
+                        if (self.arabic_fix and arabic_terminal.has_arabic(act_txt))
+                        else act_txt
+                    )
+                    shown = f"{painted}{DIM} · {shown_act}{hint_tail}{RESET}"
+                    shown_w = _sw(label) + 3 + _sw(shown_act) + _sw(hint_tail)
+                else:
+                    shown = painted
+                    shown_w = _sw(label)
             else:
                 hint_txt = "  (Esc/Ctrl+C abort · Enter queues)"
                 hint = hint_txt if inner >= _sw(label) + _sw(hint_txt) else ""
@@ -862,6 +889,7 @@ class PinnedScreen:
             self.menu = []
             self._resize_footer(old_h, self._footer_rows())
             self.busy = True
+            self.activity = ""
             self._work_start = time.time()
             self._status_lang = _status_lang(buf)
             self._draw_footer()

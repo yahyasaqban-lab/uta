@@ -54,6 +54,7 @@ async function downscaleImageDataUrl(dataUrl, maxDim = 1600) {
 function ToolCallCard({ tool }) {
   const [open, setOpen] = useState(false)
   const isDone = tool.status === 'done'
+  const headerDetail = !isDone && tool.lastLine ? tool.lastLine : tool.args
   return (
     <div className="tool-card">
       <button
@@ -63,12 +64,15 @@ function ToolCallCard({ tool }) {
       >
         <span className="tool-card-icon">{isDone ? '✅' : '⏳'}</span>
         <span className="tool-card-name">{tool.name}</span>
-        {tool.args && <span className="tool-card-args">{tool.args}</span>}
+        {headerDetail && <span className="tool-card-args">{headerDetail}</span>}
         <span className="tool-card-chevron">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <div className="tool-card-body">
           {tool.args && <pre className="tool-card-pre">Args: {tool.args}</pre>}
+          {!isDone && tool.liveLines?.length > 0 && (
+            <pre className="tool-card-pre">{tool.liveLines.join('\n')}</pre>
+          )}
           {tool.result && <pre className="tool-card-pre">{tool.result}</pre>}
         </div>
       )}

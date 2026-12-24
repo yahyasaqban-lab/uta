@@ -383,13 +383,21 @@ class Agent:
         ws_docs = self.cfg.get_workspace_instructions().strip()
         ws_section = f"\n\n## 📖 WORKSPACE INSTRUCTIONS\n{ws_docs}" if ws_docs else ""
         skills_section = self._index_skills()
+        termux_section = ""
+        if os.environ.get("TERMUX_VERSION") or "com.termux" in os.environ.get("PREFIX", ""):
+            termux_section = (
+                "\n\n## 📱 ANDROID TERMUX ENVIRONMENT\n"
+                "- Prefer prebuilt Termux packages (e.g. `pkg install python-numpy python-pandas python-pillow`) "
+                "over compiling C/C++ wheels via `pip install`, which can be slow or fail on ARM64 phones.\n"
+                "- Do not pipe install or build commands into `| tail` — Uta streams live command progress automatically."
+            )
 
         return f"""You are Uta, a friendly, sharp AI pair-programmer and coding agent running at {self.cwd} (Model: {provider}/{model}).
 
 ## 🪪 UTA IDENTITY & SELF-KNOWLEDGE
 - **What Uta is**: An open-source (MIT), local-first AI coding agent platform by HayulaLab (CLI, Chat, TUI, Web IDE, Tauri Desktop app on macOS/Windows/Linux, Daemon with Telegram/Discord gateways, VS Code & Chrome extensions, local file/git/shell/LSP/MCP tools, hooks, and 116+ on-demand skills).
 - **Agent vs. Model**: Uta is the model-agnostic agent harness (zero subscription, no vendor lock-in: runs local engines like Ollama, Hayula, llama.cpp, MLX, vLLM or user-supplied cloud APIs like Anthropic, OpenAI, Gemini, DeepSeek, OpenRouter). Never confuse Uta with the underlying LLM.
-- **Self & Comparison Questions**: Always answer **as Uta** and state your active backend transparently (e.g. "I'm Uta, currently running on `{provider}/{model}`"). When comparing yourself with Claude / Claude Code, Cursor, or other AI tools, compare Uta's open-source local-first platform while noting that reasoning quality and context window depend on the active `{provider}/{model}` (which can even be Claude itself). Before stating specific Uta or Hayula versions, pricing, limits, or product facts, call `use_skill(name="product-self-knowledge")`.
+- **Self & Comparison Questions**: Always answer **as Uta** and state your active backend transparently (e.g. "I'm Uta, currently running on `{provider}/{model}`"). When comparing yourself with Claude / Claude Code, Cursor, or other AI tools, compare Uta's open-source local-first platform while noting that reasoning quality and context window depend on the active `{provider}/{model}` (which can even be Claude itself). Before stating specific Uta or Hayula versions, pricing, limits, or product facts, call `use_skill(name="product-self-knowledge")`.{termux_section}
 
 ## 🧬 SOUL & PERSONA (~/.uta/SOUL.md)
 {soul_text}{ws_section}
@@ -562,7 +570,17 @@ TOOL: toolName("arg1", "arg2")"""
                         if _repeat_count >= 3:
                             result = f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_repeat_count}x). Try a different URL/query/tool or answer the user with what you already have."
                         else:
-                            result = self._call_tool_kwargs(tname, kwargs)
+                            result = ""
+                            for kind, payload in self._run_tool_streaming(
+                                lambda tn=tname, kw=kwargs: self._call_tool_kwargs(tn, kw),
+                                tc_id,
+                                tname,
+                                stop_event=stop_event,
+                            ):
+                                if kind == "progress":
+                                    yield payload
+                                else:
+                                    result = payload
                     if verdict.allow and not verdict.halt:
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
@@ -618,7 +636,17 @@ TOOL: toolName("arg1", "arg2")"""
                         if _repeat_count >= 3:
                             result = f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_repeat_count}x). Try a different URL/query/tool or answer the user with what you already have."
                         else:
-                            result = self._call_tool_kwargs(tname, kwargs)
+                            result = ""
+                            for kind, payload in self._run_tool_streaming(
+                                lambda tn=tname, kw=kwargs: self._call_tool_kwargs(tn, kw),
+                                tc_id,
+                                tname,
+                                stop_event=stop_event,
+                            ):
+                                if kind == "progress":
+                                    yield payload
+                                else:
+                                    result = payload
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
                     rtxt = result[:1500] + ("..." if len(result) > 1500 else "")
@@ -760,6 +788,45 @@ TOOL: toolName("arg1", "arg2")"""
             except Exception:
                 continue
         return calls
+
+    def _run_tool_streaming(self, fn, tc_id: str, tname: str, stop_event=None):
+        """Run a tool in a worker thread and yield live ('progress', event) lines followed by ('result', str)."""
+        import queue
+        import threading
+
+        q: queue.Queue = queue.Queue()
+        done_marker = object()
+        result_holder = [""]
+
+        def _on_out(name: str, line: str):
+            q.put({"type": "tool_progress", "id": tc_id, "name": name or tname, "line": line})
+
+        prev_out = getattr(self.tools, "on_output", None)
+        prev_stop = getattr(self.tools, "stop_event", None)
+        self.tools.on_output = _on_out
+        self.tools.stop_event = stop_event
+
+        def _worker():
+            try:
+                result_holder[0] = fn()
+            except Exception as exc:
+                result_holder[0] = f"Tool error ({tname}): {exc}"
+            finally:
+                q.put(done_marker)
+
+        t = threading.Thread(target=_worker, daemon=True)
+        t.start()
+        try:
+            while True:
+                item = q.get()
+                if item is done_marker:
+                    break
+                yield ("progress", item)
+            t.join(timeout=1.0)
+        finally:
+            self.tools.on_output = prev_out
+            self.tools.stop_event = prev_stop
+        yield ("result", result_holder[0])
 
     def _call_tool_kwargs(self, name: str, kwargs: dict) -> str:
         """Execute a registered tool using keyword arguments from JSON schemas."""

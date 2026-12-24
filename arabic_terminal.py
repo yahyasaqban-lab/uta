@@ -25,6 +25,7 @@ from dataclasses import dataclass
 # ── Detection & settings ─────────────────────────────────────────────────────
 
 _ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+_UNSHAPED_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
 _SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
 _CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _RESET = "\x1b[0m"
@@ -35,6 +36,10 @@ _FALSY = {"0", "false", "no", "off", "disable", "disabled"}
 
 def has_arabic(text: str) -> bool:
     return bool(text and _ARABIC_RE.search(text))
+
+
+def has_unshaped_arabic(text: str) -> bool:
+    return bool(text and _UNSHAPED_ARABIC_RE.search(text))
 
 
 def is_termux() -> bool:
@@ -53,11 +58,16 @@ def needs_arabic_fix(mode: str | None = None) -> bool:
     """Decide whether terminal Arabic shaping + BiDi should be active.
 
     Precedence:
-    1. `UTA_ARABIC_FIX` or `UTA_RTL` environment variable (`on`/`off`/`auto`)
+    1. `UTA_ARABIC_FIX`, `UTA_RTL`, or `UTA_RTL_SHAPING` environment variable (`on`/`off`/`auto`)
     2. `mode` argument (from config `arabic_fix`: `on`/`off`/`auto`)
     3. `auto` -> enabled on Termux, disabled on native-BiDi desktop terminals
     """
-    env = (os.environ.get("UTA_ARABIC_FIX") or os.environ.get("UTA_RTL") or "").strip().lower()
+    env = (
+        os.environ.get("UTA_ARABIC_FIX")
+        or os.environ.get("UTA_RTL")
+        or os.environ.get("UTA_RTL_SHAPING")
+        or ""
+    ).strip().lower()
     if env in _TRUTHY:
         return True
     if env in _FALSY:
@@ -341,7 +351,7 @@ def _shape_clusters(clusters: list[_Cluster]) -> list[_Cluster]:
 
 def reshape_arabic(text: str) -> str:
     """Shape Arabic letters in `text` into Presentation Forms (without BiDi reordering)."""
-    if not has_arabic(text):
+    if not has_unshaped_arabic(text):
         return text
     clusters = _shape_clusters(_parse_clusters(text))
     return _emit_clusters(clusters)
@@ -597,7 +607,7 @@ def format_inline(text: str, base_dir: str = "auto") -> str:
 
     Useful for status bar verbs (`يكتب…`), input prompts, and single-line labels.
     """
-    if not has_arabic(text):
+    if not has_unshaped_arabic(text):
         return text
     clusters = _shape_clusters(_parse_clusters(text))
     vis = _bidi_reorder_clusters(clusters, base_dir=base_dir)
@@ -675,8 +685,8 @@ def format_rows(
     base_dir: str = "auto",
 ) -> list[str]:
     """Shape, word-wrap to `width`, BiDi-reorder each row, and optionally right-align RTL rows."""
-    if not has_arabic(line):
-        # Fast fallback: preserve exact behavior for non-Arabic lines
+    if not has_unshaped_arabic(line):
+        # Fast fallback: preserve exact behavior for non-Arabic or already-shaped lines
         clusters = _parse_clusters(line)
         wrapped = _wrap_clusters(clusters, width)
         return [_emit_clusters(row) for row in wrapped]
