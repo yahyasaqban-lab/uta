@@ -103,12 +103,36 @@ function MessageAttachments({ attachments }) {
   )
 }
 
+function LiveActivityPill({ activity }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!activity) return
+    const id = setInterval(() => setNow(Date.now()), 100)
+    return () => clearInterval(id)
+  }, [activity])
+  if (!activity?.text) return null
+  const elapsed = Math.max(0, (now - (activity.startedAt || now)) / 1000)
+  return (
+    <div className="live-activity-pill" role="status" aria-live="polite">
+      <div className="live-activity-row">
+        <span className="live-activity-spinner" aria-hidden="true" />
+        <span className="live-activity-text">{activity.text}</span>
+        <span className="live-activity-timer">({elapsed.toFixed(1)}s)</span>
+      </div>
+      {activity.detail && (
+        <div className="live-activity-detail">└─ {activity.detail}</div>
+      )}
+    </div>
+  )
+}
+
 export default function ChatPanel({
   messages,
   onSend,
   onStop,
   streamingText,
   activeTools = [],
+  liveActivity = null,
   pendingApproval = null,
   onApprovalResponse,
   isStreaming,
@@ -149,7 +173,7 @@ export default function ChatPanel({
 
   useEffect(() => {
     scrollToBottom()
-  }, [messages, streamingText, activeTools, pendingApproval, scrollToBottom])
+  }, [messages, streamingText, activeTools, liveActivity, pendingApproval, scrollToBottom])
 
   useEffect(() => {
     if (!attachMenuOpen) return
@@ -622,9 +646,10 @@ export default function ChatPanel({
           </div>
         ))}
 
-        {isStreaming && (activeTools.length > 0 || streamingText) && (
+        {isStreaming && (liveActivity || activeTools.length > 0 || streamingText) && (
           <div className="chat-message chat-message-assistant">
             <div className="chat-message-sender">Uta</div>
+            <LiveActivityPill activity={liveActivity} />
             {activeTools.length > 0 && (
               <div className="tool-cards-list">
                 {activeTools.map((t, idx) => (

@@ -283,9 +283,15 @@ def _run_web_api(a, uta_dir, python):
     """Start API server and optionally the web GUI."""
     import subprocess, time
 
+    env = os.environ.copy()
+    host = getattr(a, "host", None) or env.get("UTA_HOST") or "127.0.0.1"
+    env["UTA_HOST"] = host
+    shown_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+
     api_proc = subprocess.Popen(
         [python, str(uta_dir / "server" / "launch.py")],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        env=env,
     )
     time.sleep(2)
 
@@ -294,12 +300,13 @@ def _run_web_api(a, uta_dir, python):
             ["npm", "run", "dev"],
             cwd=str(uta_dir / "web"),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env=env,
         )
         print(f"""
   🐉 Uta v7 — Cursor-Competitive Web IDE
 
   🌐 Web GUI : http://localhost:3000
-  📡 API     : http://localhost:8765
+  📡 API     : http://{shown_host}:8765  (token saved in ~/.uta/api.token)
 
   Press Ctrl+C to stop both
         """)
@@ -312,7 +319,7 @@ def _run_web_api(a, uta_dir, python):
         print(f"""
   🐉 Uta v7 API Server
 
-  📡 http://localhost:8765
+  📡 http://{shown_host}:8765  (token saved in ~/.uta/api.token)
   📖 Endpoints: /api/health, /api/chat, /api/git/*, /api/ai/*, /api/files/*, /api/diff
 
   Press Ctrl+C to stop
@@ -396,8 +403,9 @@ def main():
 
     # Web GUI / API / MCP / A2A
     p.add_argument("--web", action="store_true", help="Start API server + Web GUI (http://localhost:3000)")
-    p.add_argument("--api", action="store_true", help="Start API server only (http://localhost:8765)")
-    p.add_argument("--a2a", action="store_true", help="Start A2A agent-to-agent HTTP server (http://localhost:8650)")
+    p.add_argument("--api", action="store_true", help="Start API server only (http://127.0.0.1:8765)")
+    p.add_argument("--a2a", action="store_true", help="Start A2A agent-to-agent HTTP server (http://127.0.0.1:8650)")
+    p.add_argument("--host", default=None, help="Bind host for --web/--api/--serve/--a2a (default: 127.0.0.1)")
     p.add_argument("--mcp", action="store_true", help="Run as stdio MCP server for external AI agents")
     p.add_argument("--menu", action="store_true", help="Open classic arrow-key launcher menu")
     p.add_argument("--integrate", action="store_true", help="Register Uta MCP tools into ~/hayula-agents/config.yaml")
@@ -420,9 +428,10 @@ def main():
     if a.a2a:
         import uvicorn
         import a2a_server
+        a2a_host = a.host or os.environ.get("UTA_HOST", "127.0.0.1")
         a2a_port = int(os.environ.get("UTA_A2A_PORT", "8650"))
-        print(f"🤝 Uta A2A Server → http://0.0.0.0:{a2a_port} (/agent.json, /a2a/tasks)")
-        uvicorn.run(a2a_server.app, host="0.0.0.0", port=a2a_port)
+        print(f"🤝 Uta A2A Server → http://{a2a_host}:{a2a_port} (/agent.json, /a2a/tasks)")
+        uvicorn.run(a2a_server.app, host=a2a_host, port=a2a_port)
         return
 
     def _integrate_hayula() -> None:
@@ -561,7 +570,7 @@ def main():
             dt = threading.Thread(target=start_daemon, args=(cwd,), daemon=True)
             dt.start()
             time.sleep(3)
-        run(port=port)
+        run(host=a.host or os.environ.get("UTA_HOST", "127.0.0.1"), port=port)
         return
 
     if a.chat:
@@ -1148,14 +1157,105 @@ def main():
     _arabic_on = arabic_terminal.needs_arabic_fix(cfg.get("arabic_fix", "auto"))
     _arabic_align = arabic_terminal.arabic_align_enabled(cfg.get("arabic_align", True))
 
+    def _run_turn_with_live_ui(ag_obj, prompt_str: str, screen_obj=None, arabic_fix: bool = False):
+        """Stream an agent turn with ephemeral live activity that clears itself when done."""
+        import cli_screen as _cs
+
+        spinner = None
+        if screen_obj is None and sys.stdout.isatty():
+            spinner = _cs.LiveSpinner(arabic_fix=arabic_fix)
+            spinner.start("Thinking")
+
+        def _set_act(text: str, detail: str = "", reset_timer: bool = False):
+            if screen_obj is not None:
+                screen_obj.set_activity(text, detail=detail, reset_timer=reset_timer)
+            elif spinner is not None:
+                spinner.update(text, detail=detail, reset_timer=reset_timer)
+
+        def _clear_act():
+            if screen_obj is not None:
+                screen_obj.set_activity("")
+            elif spinner is not None:
+                spinner.clear()
+
+        started_stream = False
+        first_tok = last_tok = 0.0
+        streamed = 0
+        final_text = ""
+        try:
+            for ev in ag_obj.run_events(prompt_str, reset=False):
+                et = ev.get("type")
+                if et == "status":
+                    phase = ev.get("phase", "")
+                    if phase == "streaming":
+                        _clear_act()
+                    else:
+                        _set_act(str(ev.get("text") or "Thinking"))
+                elif et == "stream":
+                    if not started_stream:
+                        _clear_act()
+                        started_stream = True
+                    chunk = ev.get("content", "")
+                    last_tok = time.time()
+                    first_tok = first_tok or last_tok
+                    streamed += len(chunk)
+                    print(chunk, end="", flush=True)
+                elif et == "tool_start":
+                    if started_stream:
+                        print()
+                        started_stream = False
+                    action = str(ev.get("action") or f"Running {ev.get('name', 'tool')}")
+                    _set_act(action, detail="", reset_timer=True)
+                elif et == "tool_progress":
+                    pline = str(ev.get("line") or "").strip()
+                    if pline:
+                        cur_act = (
+                            screen_obj.activity
+                            if screen_obj is not None
+                            else (spinner.text if spinner is not None else "")
+                        )
+                        _set_act(cur_act or f"Running {ev.get('name', 'tool')}", detail=pline[:90])
+                elif et == "tool_result":
+                    _clear_act()
+                    res_txt = str(ev.get("result") or "")
+                    summary = str(ev.get("summary") or f"Completed {ev.get('name', 'tool')}")
+                    dur = float(ev.get("duration") or 0.0)
+                    failed = res_txt.startswith(("Error", "Tool error", "[BLOCKED", "Command timed out"))
+                    mark = "\x1b[31m✗\x1b[0m" if failed else "\x1b[32m✓\x1b[0m"
+                    print(f"  {mark} \x1b[90m{summary} ({dur:.1f}s)\x1b[0m")
+                elif et == "done":
+                    _clear_act()
+                    final_text = str(ev.get("content") or "")
+                    if not started_stream and final_text:
+                        print(final_text)
+                    elif started_stream:
+                        print()
+                elif et == "error":
+                    _clear_act()
+                    msg = str(ev.get("message"))
+                    print(f"\x1b[31m❌ {msg}\x1b[0m")
+                    ml = msg.lower()
+                    if any(w in ml for w in ("context length", "context window", "maximum context",
+                                              "too many tokens", "prompt is too long", "context_length_exceeded")):
+                        print("\x1b[31m  ⚠ Tokens exceeded: the chat is bigger than this model can take. "
+                              "/clear to start fresh, or Ctrl+P for a bigger model.\x1b[0m")
+        finally:
+            if spinner is not None:
+                spinner.stop()
+            elif screen_obj is not None:
+                screen_obj.set_activity("")
+        return final_text, first_tok, last_tok, streamed
+
     if a.task:
         if _arabic_on and sys.stdout.isatty():
             sys.stdout = arabic_terminal.ArabicStreamWrapper(sys.stdout, align_rtl=_arabic_align)
         from core import Agent
         ag = Agent(cwd=cwd, mode=mode, cfg=cfg)
         task_str = " ".join(a.task)
-        r = ag.run(task_str)
-        print(f"\n✅ {r}" if not a.quiet else r)
+        if a.quiet:
+            print(ag.run(task_str))
+        else:
+            _run_turn_with_live_ui(ag, task_str, screen_obj=None, arabic_fix=_arabic_on)
     else:
         from core import Agent
         ag = Agent(cwd=cwd, mode="allow" if a.interactive else mode, cfg=cfg)
@@ -1784,68 +1884,18 @@ def main():
                     return
 
                 print()
-                started_stream = False
                 t0 = time.time()
                 first_tok = last_tok = 0.0
                 streamed = 0
                 in0, out0 = ag.cost.prompt_tokens, ag.cost.completion_tokens
                 if screen:
                     screen.begin_work()
-                last_prog_print = 0.0
-                last_prog_line = ""
                 try:
-                  for ev in ag.run_events(t, reset=False):
-                    et = ev.get("type")
-                    if et == "stream":
-                        started_stream = True
-                        chunk = ev.get("content", "")
-                        last_tok = time.time()
-                        first_tok = first_tok or last_tok
-                        streamed += len(chunk)
-                        print(chunk, end="", flush=True)
-                    elif et == "tool_start":
-                        if started_stream:
-                            print()
-                            started_stream = False
-                        last_prog_line = ""
-                        if screen:
-                            screen.set_activity(f"{ev.get('name')} {ev.get('args', '')[:50]}")
-                        print(f"  \x1b[36m🔧 {ev.get('name')}\x1b[0m\x1b[90m({ev.get('args', '')[:80]})\x1b[0m")
-                    elif et == "tool_progress":
-                        pline = str(ev.get("line") or "").strip()
-                        if pline:
-                            if screen:
-                                screen.set_activity(f"{ev.get('name')}: {pline[:65]}")
-                            now_p = time.time()
-                            if pline != last_prog_line and (now_p - last_prog_print) >= 0.35:
-                                last_prog_print = now_p
-                                last_prog_line = pline
-                                print(f"     \x1b[90m│ {pline[:110]}\x1b[0m")
-                    elif et == "tool_result":
-                        if screen:
-                            screen.set_activity("")
-                        res = ev.get("result", "").splitlines()[0] if ev.get("result") else ""
-                        print(f"     \x1b[90m↳ {res[:120]}\x1b[0m")
-                    elif et == "done":
-                        if screen:
-                            screen.set_activity("")
-                        if not started_stream and ev.get("content"):
-                            print(ev.get("content"))
-                        else:
-                            print()
-                    elif et == "error":
-                        if screen:
-                            screen.set_activity("")
-                        msg = str(ev.get("message"))
-                        print(f"\x1b[31m❌ {msg}\x1b[0m")
-                        ml = msg.lower()
-                        if any(w in ml for w in ("context length", "context window", "maximum context",
-                                                  "too many tokens", "prompt is too long", "context_length_exceeded")):
-                            print("\x1b[31m  ⚠ Tokens exceeded: the chat is bigger than this model can take. "
-                                  "/clear to start fresh, or Ctrl+P for a bigger model.\x1b[0m")
+                    _, first_tok, last_tok, streamed = _run_turn_with_live_ui(
+                        ag, t, screen_obj=screen, arabic_fix=_arabic_on
+                    )
                 except KeyboardInterrupt:
-                    if started_stream:
-                        print()
+                    print()
                     print("\x1b[33m⏹ Stopped. (Ctrl+C again at an empty prompt quits)\x1b[0m")
                     _repair_history()
                 finally:

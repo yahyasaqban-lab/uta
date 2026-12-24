@@ -18,14 +18,16 @@ import difflib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -36,6 +38,156 @@ sys.path.insert(0, str(UTA_DIR))
 
 from config import Config
 from core import Agent
+
+
+# ── Security Layer ──
+
+DEFAULT_HOST = "127.0.0.1"
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+_ENV_API_TOKEN = os.environ.get("UTA_API_TOKEN", "").strip()
+API_TOKEN = _ENV_API_TOKEN or secrets.token_urlsafe(24)
+
+_DEFAULT_TRUSTED_ORIGINS = {
+    "http://127.0.0.1:8765",
+    "http://localhost:8765",
+    "http://127.0.0.1:3000",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+}
+_EXTRA_ORIGINS = {o.strip().rstrip("/") for o in os.environ.get("UTA_CORS_ORIGINS", "").split(",") if o.strip()}
+TRUSTED_ORIGINS = _DEFAULT_TRUSTED_ORIGINS | _EXTRA_ORIGINS
+
+_SECRET_YAML_KEY_RE = re.compile(r"^(\s*(?:[A-Za-z0-9_.-]*(?:api_key|token|secret|password)[A-Za-z0-9_.-]*)\s*:\s*)(.+?)\s*$", re.IGNORECASE)
+
+
+def _persist_api_token() -> Path | None:
+    try:
+        token_dir = Path(os.environ.get("UTA_HOME", str(Path.home() / ".uta")))
+        token_dir.mkdir(parents=True, exist_ok=True)
+        tok_file = token_dir / "api.token"
+        fd = os.open(tok_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(API_TOKEN + "\n")
+        try:
+            os.chmod(tok_file, 0o600)
+        except OSError:
+            pass
+        return tok_file
+    except OSError:
+        return None
+
+
+def _host_only(raw_host: str | None) -> str:
+    if not raw_host:
+        return ""
+    h = raw_host.strip().lower()
+    if h.startswith("[") and "]" in h:
+        return h[1:h.index("]")]
+    if h.count(":") == 1:
+        return h.rsplit(":", 1)[0]
+    return h
+
+
+def _is_loopback_host(raw_host: str | None) -> bool:
+    return _host_only(raw_host) in _LOOPBACK_HOSTS
+
+
+def _extract_request_token(headers, query_params, cookies) -> str:
+    auth = (headers.get("authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return (
+        headers.get("x-uta-token")
+        or query_params.get("token")
+        or cookies.get("uta_token")
+        or ""
+    ).strip()
+
+
+def _is_static_path(path: str) -> bool:
+    if path in ("/", "/index.html"):
+        return True
+    return path.startswith("/assets/") or path.startswith("/favicon")
+
+
+def _is_trusted_origin(origin: str) -> bool:
+    norm = origin.strip().rstrip("/")
+    if not norm:
+        return True
+    if norm in TRUSTED_ORIGINS:
+        return True
+    parsed = urlparse(norm)
+    return parsed.scheme in ("http", "https") and _is_loopback_host(parsed.hostname)
+
+
+def is_authorized_http(client_host: str | None, headers, query_params, cookies, path: str) -> tuple[bool, int, str]:
+    """Enforce Host (DNS rebinding), Origin (CSRF/CSWSH), and Bearer token checks."""
+    tok = _extract_request_token(headers, query_params, cookies)
+    has_valid_tok = bool(tok) and secrets.compare_digest(tok, API_TOKEN)
+    if has_valid_tok:
+        return True, 200, ""
+
+    if _is_static_path(path) or path == "/api/health":
+        return True, 200, ""
+
+    origin = (headers.get("origin") or "").strip()
+    if origin and not _is_trusted_origin(origin):
+        return False, 403, "Untrusted Origin"
+
+    host_hdr = (headers.get("host") or "").strip()
+    if host_hdr and not _is_loopback_host(host_hdr):
+        return False, 403, "Untrusted Host header"
+
+    require_tok = (
+        not _is_loopback_host(client_host)
+        or os.environ.get("UTA_REQUIRE_TOKEN") == "1"
+        or bool(os.environ.get("UTA_API_TOKEN", "").strip())
+    )
+    if require_tok:
+        return False, 401, "Unauthorized: valid API token required"
+    return True, 200, ""
+
+
+async def _verify_ws_access(ws: WebSocket, *, is_terminal: bool = False) -> bool:
+    if is_terminal and os.environ.get("UTA_DISABLE_WEB_TERMINAL") == "1":
+        await ws.close(code=1008)
+        return False
+    ok, _, _ = is_authorized_http(
+        ws.client.host if ws.client else None,
+        ws.headers,
+        ws.query_params,
+        ws.cookies,
+        ws.url.path,
+    )
+    if not ok:
+        await ws.close(code=1008)
+        return False
+    return True
+
+
+def _resolve_workspace_path(raw_path: str) -> Path:
+    root = cwd.resolve()
+    p = Path(raw_path)
+    target = (root / p).resolve() if not p.is_absolute() else p.resolve()
+    if os.environ.get("UTA_ALLOW_OUTSIDE_CWD") != "1":
+        if target != root and root not in target.parents:
+            raise HTTPException(403, "Path outside workspace is not allowed")
+    return target
+
+
+def _redact_yaml_secrets(text: str) -> str:
+    out: list[str] = []
+    for line in text.splitlines():
+        m = _SECRET_YAML_KEY_RE.match(line)
+        if m and m.group(2).strip().strip("\"'") not in ("", "null", "None", "~", "***REDACTED***"):
+            out.append(f'{m.group(1)}"***REDACTED***"')
+        else:
+            out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
 # ── Lifespan ──
@@ -53,10 +205,24 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Uta API", version="7.0", lifespan=lifespan)
 
 
-# CORS — allow web GUI, extension, electron
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    ok, code, detail = is_authorized_http(
+        request.client.host if request.client else None,
+        request.headers,
+        request.query_params,
+        request.cookies,
+        request.url.path,
+    )
+    if not ok:
+        return JSONResponse({"detail": detail}, status_code=code)
+    return await call_next(request)
+
+
+# CORS — trusted loopback/Tauri origins only (extend via UTA_CORS_ORIGINS)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=sorted(TRUSTED_ORIGINS),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -223,11 +389,15 @@ def _run_cmd(cmd: list[str], cwd_dir: str | None = None) -> tuple[str, str, int]
 
 
 @app.get("/api/health")
-async def health():
+async def health(request: Request):
+    client_host = request.client.host if request.client else None
+    tok = _extract_request_token(request.headers, request.query_params, request.cookies)
+    authed = bool(tok) and secrets.compare_digest(tok, API_TOKEN)
+    shown_cwd = str(cwd) if (_is_loopback_host(client_host) or authed) else cwd.name
     return {
         "status": "ok",
         "version": "7.1",
-        "cwd": str(cwd),
+        "cwd": shown_cwd,
         "model": agent.model if agent else "unknown",
         "provider": agent.provider if agent else "unknown",
     }
@@ -499,7 +669,7 @@ async def get_config_yaml():
         except OSError:
             pass
     text = cfg.yaml_path.read_text(encoding="utf-8") if cfg.yaml_path.exists() else yaml.safe_dump(cfg.to_yaml_dict(), sort_keys=False, allow_unicode=True)
-    return {"path": str(cfg.yaml_path), "content": text}
+    return {"path": str(cfg.yaml_path), "content": _redact_yaml_secrets(text)}
 
 
 @app.post("/api/config/yaml")
@@ -674,7 +844,7 @@ async def openai_chat_completions(payload: dict):
 
 @app.post("/api/files/read")
 async def read_file(req: FileReadRequest):
-    p = Path(req.path)
+    p = _resolve_workspace_path(req.path)
     if not p.exists():
         raise HTTPException(404, "File not found")
     if not p.is_file():
@@ -684,7 +854,7 @@ async def read_file(req: FileReadRequest):
 
 @app.post("/api/files/write")
 async def write_file(req: FileWriteRequest):
-    p = Path(req.path)
+    p = _resolve_workspace_path(req.path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(req.content)
     return {"status": "saved", "path": str(p)}
@@ -692,7 +862,7 @@ async def write_file(req: FileWriteRequest):
 
 @app.get("/api/files/tree")
 async def file_tree(path: str = "."):
-    root = Path(path).resolve()
+    root = _resolve_workspace_path(path)
     if not root.exists():
         raise HTTPException(404, "Path not found")
 
@@ -726,6 +896,8 @@ async def file_tree(path: str = "."):
 
 @app.websocket("/ws/chat")
 async def websocket_chat(ws: WebSocket):
+    if not await _verify_ws_access(ws):
+        return
     await ws.accept()
     ws_clients.add(ws)
     try:
@@ -754,6 +926,8 @@ async def websocket_chat(ws: WebSocket):
 @app.websocket("/ws/chat-enhanced")
 async def websocket_chat_enhanced(ws: WebSocket):
     """Persistent agentic WebSocket: streams tokens, tool calls, and interactive approvals."""
+    if not await _verify_ws_access(ws):
+        return
     await ws.accept()
     if not agent:
         await ws.send_json({"type": "error", "message": "Server not ready"})
@@ -866,6 +1040,8 @@ async def websocket_chat_enhanced(ws: WebSocket):
 @app.websocket("/ws/terminal")
 async def websocket_terminal(ws: WebSocket):
     """Run shell commands and stream output back."""
+    if not await _verify_ws_access(ws, is_terminal=True):
+        return
     await ws.accept()
     try:
         while True:
@@ -1435,8 +1611,15 @@ if web_dist.exists() and web_dist.is_dir():
 def main():
     import uvicorn
     port = int(os.environ.get("UTA_PORT", "8765"))
-    host = os.environ.get("UTA_HOST", "0.0.0.0")
+    host = os.environ.get("UTA_HOST", DEFAULT_HOST)
+    tok_file = _persist_api_token()
+    shown_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     print(f"🐉 Uta API Server → http://{host}:{port}")
+    print(f"🔑 Auth URL → http://{shown_host}:{port}/#token={API_TOKEN}")
+    if tok_file:
+        print(f"   Token file (0600): {tok_file}")
+    if not _is_loopback_host(host):
+        print("⚠️  Bound to non-loopback interface — Bearer/session token is required for remote clients.")
     uvicorn.run(app, host=host, port=port, log_level="info")
 
 

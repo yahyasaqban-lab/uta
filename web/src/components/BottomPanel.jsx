@@ -5,7 +5,7 @@ import ChatPanel from './ChatPanel.jsx'
 export default function BottomPanel({
   tab, onTabChange,
   terminalWs, terminalConnected,
-  chatMessages, onSendMessage, onStop, streamingText, activeTools, pendingApproval, onApprovalResponse, isStreaming,
+  chatMessages, onSendMessage, onStop, streamingText, activeTools, liveActivity, pendingApproval, onApprovalResponse, isStreaming,
   onNewChat, model, provider, availableModels, onModelChange, currentFile,
   problems, outputText,
 }) {
@@ -66,6 +66,7 @@ export default function BottomPanel({
             onStop={onStop}
             streamingText={streamingText}
             activeTools={activeTools}
+            liveActivity={liveActivity}
             pendingApproval={pendingApproval}
             onApprovalResponse={onApprovalResponse}
             isStreaming={isStreaming}

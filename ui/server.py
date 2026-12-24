@@ -8,7 +8,7 @@ Usage:
   uta --serve --port 9090
 """
 
-import sys, os, json, asyncio, threading, time, uuid, subprocess
+import sys, os, json, asyncio, threading, time, uuid, subprocess, secrets
 from pathlib import Path
 from datetime import datetime
 
@@ -18,7 +18,7 @@ if str(UTA_DIR) not in sys.path:
 
 # Try importing FastAPI dependencies
 try:
-    from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+    from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request
     from fastapi.responses import HTMLResponse, JSONResponse
     from fastapi.staticfiles import StaticFiles
     import uvicorn
@@ -26,7 +26,7 @@ except ImportError:
     print("Installing FastAPI dependencies...")
     subprocess.run([sys.executable, "-m", "pip", "install", "fastapi", "uvicorn", "-q", "--break-system-packages"],
                    capture_output=True)
-    from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+    from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request
     from fastapi.responses import HTMLResponse, JSONResponse
     from fastapi.staticfiles import StaticFiles
     import uvicorn
@@ -35,7 +35,66 @@ from ipc import DaemonClient
 from task_queue import TaskQueue
 from watcher import WatcherManager
 
+_ENV_TOKEN = os.environ.get("UTA_API_TOKEN", "").strip()
+DASH_TOKEN = _ENV_TOKEN or secrets.token_urlsafe(24)
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    h = host.strip().lower()
+    if h.startswith("[") and "]" in h:
+        h = h[1:h.index("]")]
+    elif ":" in h and h.count(":") == 1:
+        h = h.rsplit(":", 1)[0]
+    return h in _LOOPBACK_HOSTS
+
+
+def _extract_token(headers, query_params, cookies) -> str:
+    auth = (headers.get("authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return (headers.get("x-uta-token") or query_params.get("token") or cookies.get("uta_token") or "").strip()
+
+
+def _check_access(client_host: str | None, headers, query_params, cookies, path: str) -> tuple[bool, int, str]:
+    tok = _extract_token(headers, query_params, cookies)
+    has_valid_tok = bool(tok) and secrets.compare_digest(tok, DASH_TOKEN)
+    if has_valid_tok:
+        return True, 200, ""
+    if path == "/" and not os.environ.get("UTA_REQUIRE_TOKEN"):
+        return True, 200, ""
+    host_hdr = headers.get("host", "")
+    if host_hdr and not _is_loopback_host(host_hdr):
+        return False, 403, "Untrusted Host header"
+    origin = (headers.get("origin") or "").strip()
+    if origin:
+        from urllib.parse import urlparse
+        if not _is_loopback_host(urlparse(origin).hostname):
+            return False, 403, "Untrusted Origin"
+    if not _is_loopback_host(client_host) or _ENV_TOKEN or os.environ.get("UTA_REQUIRE_TOKEN") == "1":
+        return False, 401, "Unauthorized: provide UTA_API_TOKEN"
+    return True, 200, ""
+
+
 app = FastAPI(title="Uta Dashboard", version="3.5")
+
+
+@app.middleware("http")
+async def _security_middleware(request: Request, call_next):
+    ok, code, msg = _check_access(
+        request.client.host if request.client else None,
+        request.headers,
+        request.query_params,
+        request.cookies,
+        request.url.path,
+    )
+    if not ok:
+        return JSONResponse({"detail": msg}, status_code=code)
+    return await call_next(request)
+
+
 daemon_client = DaemonClient()
 task_queue = TaskQueue()
 watcher_manager = WatcherManager()
@@ -151,6 +210,16 @@ async def api_memory():
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
+    ok, _, _ = _check_access(
+        ws.client.host if ws.client else None,
+        ws.headers,
+        ws.query_params,
+        ws.cookies,
+        "/ws",
+    )
+    if not ok:
+        await ws.close(code=1008)
+        return
     await ws.accept()
     connected_clients.add(ws)
     try:
@@ -190,17 +259,20 @@ async def index():
     return HTMLResponse("<h1>Uta Dashboard</h1><p>index.html not found</p>")
 
 
-def run(host="0.0.0.0", port=9090):
-    print(f"🌐 Uta Dashboard: http://localhost:{port}")
-    print(f"   WebSocket: ws://localhost:{port}/ws")
-    print(f"   API: http://localhost:{port}/api/status")
-    uvicorn.run(app, host=host, port=port, log_level="info")
+def run(host=None, port=9090):
+    bind_host = host or os.environ.get("UTA_HOST", "127.0.0.1")
+    shown = "127.0.0.1" if bind_host in ("0.0.0.0", "::") else bind_host
+    print(f"🌐 Uta Dashboard: http://{bind_host}:{port}")
+    print(f"   Auth URL:  http://{shown}:{port}/#token={DASH_TOKEN}")
+    print(f"   WebSocket: ws://{shown}:{port}/ws")
+    print(f"   API: http://{shown}:{port}/api/status")
+    uvicorn.run(app, host=bind_host, port=port, log_level="info")
 
 
 if __name__ == "__main__":
     import argparse
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=9090)
-    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--host", default=os.environ.get("UTA_HOST", "127.0.0.1"))
     a = p.parse_args()
     run(host=a.host, port=a.port)

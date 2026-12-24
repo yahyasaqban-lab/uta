@@ -203,7 +203,19 @@ try:
     ext_reg = ToolRegistry(Path("/tmp"), perm_cb, cfg_test)
     ext_list = ext_reg.skill_tools.list_skills()
     ext_lines = [l for l in ext_list.splitlines() if l.startswith("- ")]
-    check(len(ext_lines) >= 116, f"Skills — discovered {len(ext_lines)} skills from /tmp")
+    check(len(ext_lines) >= 121, f"Skills — discovered {len(ext_lines)} skills from /tmp")
+    found_map = ext_reg.skill_tools.discover()
+    new_names = {
+        "gemini-deep-research",
+        "gemini-frontend-design",
+        "nano-banana-parallax",
+        "research-visuals",
+        "translate-books-with-llms",
+    }
+    check(new_names <= set(found_map), "Skills — all 5 demolab + book translation skills discovered")
+    check("TranslateBooksWithLLMs" in found_map["translate-books-with-llms"][0]
+          and "scroll-driven" in found_map["nano-banana-parallax"][0],
+          "Skills — YAML block scalar descriptions (> -) parsed completely")
     xlsx_out = ext_reg.skill_tools.use_skill("xlsx")
     check("# XLSX Workflow" in xlsx_out and "scripts/recalc.py" in xlsx_out,
           "Skills — use_skill('xlsx') loads instructions & bundled recalc.py")
@@ -410,6 +422,96 @@ try:
           f"Bash — kills orphaned child process group on timeout ({elapsed_t:.2f}s)")
 except Exception as e:
     check(False, f"Live activity / Bash streaming checks failed: {e}")
+print()
+
+# ── 14. Ephemeral Activity, YAML Fallback & Network Security Layer ──
+try:
+    import sys as _sys
+    import tempfile as _tf
+    from pathlib import Path as _Path
+    from core import describe_tool_action
+    import tools.skills as _skills_mod
+    import server.api as _api_mod
+    import ui.server as _ui_mod
+
+    doing, done = describe_tool_action("bash", {"command": "pip install pillow"})
+    check(doing == "Running: pip install pillow" and done == "Ran: pip install pillow",
+          "Activity — describe_tool_action formats bash actions cleanly")
+    r_doing, r_done = describe_tool_action("read", {"path": "core.py"})
+    check(r_doing == "Reading core.py" and r_done == "Read core.py",
+          "Activity — describe_tool_action formats read actions cleanly")
+
+    # Ephemeral activity rows appear while busy and disappear completely from _rows() and _log
+    ps_eph = cli_screen.PinnedScreen([("/arabic", "toggle")], arabic_fix=False)
+    ps_eph._size = lambda: (20, 80)
+    ps_eph.busy = True
+    ps_eph.set_activity("Running: pytest", detail="collecting 12 tests", reset_timer=True)
+    rows_during = "\n".join(ps_eph._rows())
+    check("Running: pytest" in rows_during and "collecting 12 tests" in rows_during,
+          "CLI screen — ephemeral live activity & detail appear while running")
+    ps_eph.set_activity("")
+    rows_after = "\n".join(ps_eph._rows())
+    log_after = "\n".join(ps_eph._log)
+    check("Running: pytest" not in rows_after and "collecting 12 tests" not in rows_after and "Running: pytest" not in log_after,
+          "CLI screen — ephemeral live activity clears completely without polluting transcript")
+
+    # Pure-Python fallback parses >- block scalar even without PyYAML
+    orig_yaml = _sys.modules.get("yaml")
+    _sys.modules["yaml"] = None
+    try:
+        meta_fb, body_fb = _skills_mod._split_front_matter(
+            "---\nname: sample\ndescription: >-\n  First line\n  second line.\n---\n# Body\n"
+        )
+    finally:
+        if orig_yaml is None:
+            _sys.modules.pop("yaml", None)
+        else:
+            _sys.modules["yaml"] = orig_yaml
+    check(meta_fb.get("description") == "First line second line." and "# Body" in body_fb,
+          "Skills — zero-dep fallback parser handles >- multi-line descriptions")
+
+    # Security layer checks
+    check(_api_mod.DEFAULT_HOST == "127.0.0.1", "Security — server/api.py defaults to 127.0.0.1")
+    check(_ui_mod._is_loopback_host("127.0.0.1") and not _ui_mod._is_loopback_host("192.168.1.5"),
+          "Security — ui/server.py distinguishes loopback vs LAN hosts")
+
+    ok_lan, code_lan, _ = _api_mod.is_authorized_http("192.168.1.42", {}, {}, {}, "/api/files/read")
+    check(not ok_lan and code_lan == 401, "Security — blocks unauthenticated LAN request with 401")
+    ok_tok, code_tok, _ = _api_mod.is_authorized_http(
+        "192.168.1.42", {"authorization": f"Bearer {_api_mod.API_TOKEN}"}, {}, {}, "/api/files/read"
+    )
+    check(ok_tok and code_tok == 200, "Security — allows LAN request with valid Bearer token")
+    ok_org, code_org, _ = _api_mod.is_authorized_http(
+        "127.0.0.1", {"origin": "https://evil.example"}, {}, {}, "/ws/terminal"
+    )
+    check(not ok_org and code_org == 403, "Security — blocks untrusted Origin (CSWSH/CSRF) with 403")
+    ok_host, code_host, _ = _api_mod.is_authorized_http(
+        "127.0.0.1", {"host": "evil.example:8765"}, {}, {}, "/api/config"
+    )
+    check(not ok_host and code_host == 403, "Security — blocks DNS-rebinding Host header with 403")
+
+    # Workspace path containment
+    with _tf.TemporaryDirectory() as _ws:
+        old_cwd = _api_mod.cwd
+        _api_mod.cwd = _Path(_ws)
+        try:
+            inside = _api_mod._resolve_workspace_path("ok.txt")
+            check(str(inside).startswith(str(_Path(_ws).resolve())),
+                  "Security — allows workspace-relative file paths")
+            blocked = False
+            try:
+                _api_mod._resolve_workspace_path("../../etc/passwd")
+            except Exception as _exc:
+                blocked = getattr(_exc, "status_code", None) == 403
+            check(blocked, "Security — blocks path traversal outside workspace with 403")
+        finally:
+            _api_mod.cwd = old_cwd
+
+    redacted = _api_mod._redact_yaml_secrets("provider: openai\napi_key: sk-secret123\ntelegram_token: abc:xyz\n")
+    check("sk-secret123" not in redacted and "abc:xyz" not in redacted and "***REDACTED***" in redacted,
+          "Security — redacts api_key/token secrets in /api/config/yaml")
+except Exception as e:
+    check(False, f"Ephemeral activity / security checks failed: {e}")
 print()
 
 # ── Summary ──

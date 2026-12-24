@@ -80,7 +80,9 @@ STATUS_VERBS = {
            ("Scouting", 114), ("Crafting", 141), ("Verifying", 75)),
     "ar": (("يكتب", 75), ("يتدبّر", 141), ("يستنتج", 44), ("يبني", 208), ("يتحقق", 114)),
 }
+SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STATUS_FPS = 4
+TICK_FPS = 10
 VERB_SECONDS = 3
 _ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
 
@@ -166,9 +168,11 @@ class _Tee:
     def write(self, s):
         with self._screen._lock:  # never interleave with a footer redraw from the key thread
             self._screen._check_resize()
-            if self._screen.arabic_fix and (
-                arabic_terminal.has_arabic(self._screen._partial)
-                or arabic_terminal.has_arabic(s)
+            if self._screen._has_ephemeral() or (
+                self._screen.arabic_fix and (
+                    arabic_terminal.has_arabic(self._screen._partial)
+                    or arabic_terminal.has_arabic(s)
+                )
             ):
                 self._screen._log_feed(s)
                 if self._screen.scroll == 0:
@@ -199,6 +203,8 @@ class PinnedScreen:
         self.status = ""
         self.busy = False
         self.activity = ""
+        self.activity_detail = ""
+        self._activity_start: float = 0.0
         self.arabic_fix = arabic_terminal.needs_arabic_fix() if arabic_fix is None else bool(arabic_fix)
         self.arabic_align = arabic_terminal.arabic_align_enabled() if arabic_align is None else bool(arabic_align)
         self.menu: list[tuple[str, str]] = []
@@ -306,6 +312,9 @@ class PinnedScreen:
         if len(self._log) > MAX_LOG_LINES:
             del self._log[: len(self._log) - MAX_LOG_LINES]
 
+    def _has_ephemeral(self) -> bool:
+        return bool(self.busy and self.activity)
+
     def _rows(self) -> list[str]:
         _, cols = self._size()
         out: list[str] = []
@@ -318,6 +327,25 @@ class PinnedScreen:
             out.extend(arabic_terminal.format_rows(self._partial, cols, align_rtl=self.arabic_align))
         else:
             out.extend(_wrap(self._partial, cols))  # last row = where the cursor is
+        if self._has_ephemeral():
+            spin = SPINNER_FRAMES[int(time.time() * TICK_FPS) % len(SPINNER_FRAMES)]
+            step_el = max(0.0, time.monotonic() - (self._activity_start or time.monotonic()))
+            shown_act = (
+                arabic_terminal.format_inline(self.activity)
+                if (self.arabic_fix and arabic_terminal.has_arabic(self.activity))
+                else self.activity
+            )
+            eph1 = f"  {CYAN}{spin}{RESET} {shown_act} {DIM}({step_el:.1f}s){RESET}"
+            out.extend(_wrap(eph1, cols))
+            if self.activity_detail:
+                det_txt = _fit(self.activity_detail, max(cols - 8, 12))
+                shown_det = (
+                    arabic_terminal.format_inline(det_txt)
+                    if (self.arabic_fix and arabic_terminal.has_arabic(det_txt))
+                    else det_txt
+                )
+                eph2 = f"    {DIM}└─ {shown_det}{RESET}"
+                out.extend(_wrap(eph2, cols))
         return out
 
     def _render_view(self):
@@ -426,10 +454,27 @@ class PinnedScreen:
         self.busy = busy
         self._redraw_footer()
 
-    def set_activity(self, text: str):
-        self.activity = " ".join((text or "").split())
-        if self.active and self.busy:
-            self._redraw_footer()
+    def set_activity(self, text: str, detail: str = "", reset_timer: bool = False):
+        clean_text = " ".join((text or "").split())
+        clean_detail = " ".join((detail or "").split())
+        if not clean_text:
+            self.activity = ""
+            self.activity_detail = ""
+            self._activity_start = 0.0
+        else:
+            if reset_timer or not self.activity or clean_text != self.activity:
+                self._activity_start = time.monotonic()
+            self.activity = clean_text
+            self.activity_detail = clean_detail
+        if self.active:
+            with self._lock:
+                if self._check_resize():
+                    return
+                if self.scroll == 0:
+                    self._render_view()
+                self._draw_footer()
+                self._w("\x1b8")
+                self._flush()
 
     def _redraw_footer(self):
         if self.active:
@@ -468,8 +513,19 @@ class PinnedScreen:
         self._redraw_footer()
 
     def end_work(self):
+        had_eph = bool(self.activity or self.activity_detail)
         self.activity = ""
+        self.activity_detail = ""
+        self._activity_start = 0.0
         if not self._worker:
+            if self.active and had_eph:
+                with self._lock:
+                    if not self._check_resize():
+                        if self.scroll == 0:
+                            self._render_view()
+                        self._draw_footer()
+                        self._w("\x1b8")
+                        self._flush()
             return
         try:
             import termios
@@ -484,10 +540,18 @@ class PinnedScreen:
             except termios.error:
                 pass
         self._work_attrs = None
+        if self.active and had_eph:
+            with self._lock:
+                if not self._check_resize():
+                    if self.scroll == 0:
+                        self._render_view()
+                    self._draw_footer()
+                    self._w("\x1b8")
+                    self._flush()
 
     def _key_loop(self, stop: threading.Event):
         esc = ""  # partial escape sequence
-        last_tick = int(time.time() * STATUS_FPS)
+        last_tick = int(time.monotonic() * TICK_FPS)
         while not stop.is_set():
             try:
                 if self._resized or self._size() != self._last_size:
@@ -495,10 +559,18 @@ class PinnedScreen:
                         self._check_resize()
                 r, _, _ = select.select([self._fd], [], [], 0.05)
                 if not r:
-                    now_tick = int(time.time() * STATUS_FPS)
+                    now_tick = int(time.monotonic() * TICK_FPS)
                     if now_tick != last_tick:
                         last_tick = now_tick
-                        self._redraw_footer()
+                        if self._has_ephemeral() and self.scroll == 0:
+                            with self._lock:
+                                if not self._check_resize():
+                                    self._render_view()
+                                    self._draw_footer()
+                                    self._w("\x1b8")
+                                    self._flush()
+                        else:
+                            self._redraw_footer()
                     continue
                 data = os.read(self._fd, 1024)
             except (OSError, ValueError):
@@ -625,13 +697,20 @@ class PinnedScreen:
                 shown = f"{painted}  {CYAN}❯{RESET} {shown_typed}"
                 shown_w = _sw(label) + 4 + _sw(shown_typed)
             elif self.activity:
+                step_el = int(max(0.0, time.monotonic() - (self._activity_start or time.monotonic())))
+                queue_s = f" · {len(self._queued)} queued" if self._queued else ""
+                timer_txt = f" ({step_el}s{queue_s})"
                 abort_txt = " · Esc abort"
-                avail_act = inner - _sw(label) - 3
-                if avail_act >= _sw(abort_txt) + 12:
-                    act_txt = _fit(self.activity, avail_act - _sw(abort_txt))
+                lead_txt = f"{glyph} "
+                raw_act = f"{self.activity}: {self.activity_detail}" if self.activity_detail else self.activity
+                # Prefer full activity text + timer, adding Esc abort hint when room permits
+                avail_with_abort = inner - _sw(lead_txt) - _sw(timer_txt) - _sw(abort_txt)
+                avail_no_abort = inner - _sw(lead_txt) - _sw(timer_txt)
+                if avail_with_abort >= 14:
+                    act_txt = _fit(raw_act, avail_with_abort)
                     hint_tail = abort_txt
                 else:
-                    act_txt = _fit(self.activity, max(avail_act, 0))
+                    act_txt = _fit(raw_act, max(avail_no_abort, 0))
                     hint_tail = ""
                 if act_txt:
                     shown_act = (
@@ -639,11 +718,11 @@ class PinnedScreen:
                         if (self.arabic_fix and arabic_terminal.has_arabic(act_txt))
                         else act_txt
                     )
-                    shown = f"{painted}{DIM} · {shown_act}{hint_tail}{RESET}"
-                    shown_w = _sw(label) + 3 + _sw(shown_act) + _sw(hint_tail)
+                    shown = f"{lead_txt}{CYAN}{shown_act}{RESET}{DIM}{timer_txt}{hint_tail}{RESET}"
+                    shown_w = _sw(lead_txt) + _sw(shown_act) + _sw(timer_txt) + _sw(hint_tail)
                 else:
-                    shown = painted
-                    shown_w = _sw(label)
+                    shown = f"{lead_txt}{DIM}{timer_txt.strip()}{RESET}"
+                    shown_w = _sw(lead_txt) + _sw(timer_txt.strip())
             else:
                 hint_txt = "  (Esc/Ctrl+C abort · Enter queues)"
                 hint = hint_txt if inner >= _sw(label) + _sw(hint_txt) else ""
@@ -1031,3 +1110,79 @@ class PinnedScreen:
             text += c
             if text.endswith("\x1b[201~"):
                 return text[:-6]
+
+
+class LiveSpinner:
+    """Ephemeral single-line spinner + step timer for classic/one-shot TTY runs."""
+
+    def __init__(self, stream=None, arabic_fix: bool = False):
+        self._stream = stream if stream is not None else sys.stdout
+        self._real = getattr(self._stream, "_real", self._stream)
+        self._arabic_fix = bool(arabic_fix)
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.text = ""
+        self.detail = ""
+        self._start = 0.0
+        self._visible = False
+
+    def start(self, text: str = "Thinking"):
+        if not getattr(self._real, "isatty", lambda: False)():
+            return
+        self.update(text, reset_timer=True)
+        if self._thread is None:
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread.start()
+
+    def update(self, text: str, detail: str = "", reset_timer: bool = False):
+        clean_text = " ".join((text or "").split())
+        clean_detail = " ".join((detail or "").split())
+        with self._lock:
+            if reset_timer or not self.text or clean_text != self.text:
+                self._start = time.monotonic()
+            self.text = clean_text
+            self.detail = clean_detail
+            self._draw_locked()
+
+    def clear(self):
+        with self._lock:
+            self.text = ""
+            self.detail = ""
+            self._erase_locked()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(0.5)
+            self._thread = None
+        self.clear()
+
+    def _run(self):
+        while not self._stop.wait(1.0 / TICK_FPS):
+            with self._lock:
+                if self.text:
+                    self._draw_locked()
+
+    def _draw_locked(self):
+        if not self.text or not getattr(self._real, "isatty", lambda: False)():
+            return
+        cols = max(shutil.get_terminal_size((80, 24)).columns, 20)
+        spin = SPINNER_FRAMES[int(time.monotonic() * TICK_FPS) % len(SPINNER_FRAMES)]
+        el = max(0.0, time.monotonic() - (self._start or time.monotonic()))
+        timer = f" ({el:.1f}s)"
+        raw = f"{self.text}: {self.detail}" if self.detail else self.text
+        avail = max(cols - 5 - _sw(timer), 8)
+        msg = _fit(raw, avail)
+        if self._arabic_fix and arabic_terminal.has_arabic(msg):
+            msg = arabic_terminal.format_inline(msg)
+        self._real.write(f"\r\x1b[2K  {CYAN}{spin}{RESET} {msg}{DIM}{timer}{RESET}")
+        self._real.flush()
+        self._visible = True
+
+    def _erase_locked(self):
+        if self._visible:
+            self._real.write("\r\x1b[2K")
+            self._real.flush()
+            self._visible = False

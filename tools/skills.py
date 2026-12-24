@@ -25,11 +25,37 @@ def _split_front_matter(text: str) -> tuple[dict[str, str], str]:
             return meta, body
     except Exception:
         pass
-    for line in raw_meta.splitlines():
-        if ":" not in line or line.lstrip().startswith("#"):
+    lines = raw_meta.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or ":" not in line or line[:1].isspace():
+            i += 1
             continue
         k, v = line.split(":", 1)
-        meta[k.strip()] = v.strip().strip("\"'")
+        key = k.strip()
+        val = v.strip()
+        if val in (">", ">-", ">+", "|", "|-", "|+"):
+            is_folded = val.startswith(">")
+            block_lines: list[str] = []
+            i += 1
+            while i < len(lines):
+                nxt = lines[i]
+                if not nxt.strip():
+                    block_lines.append("")
+                    i += 1
+                    continue
+                if nxt[:1].isspace():
+                    block_lines.append(nxt.strip())
+                    i += 1
+                    continue
+                break
+            joiner = " " if is_folded else "\n"
+            meta[key] = joiner.join(part for part in block_lines if part).strip()
+            continue
+        meta[key] = val.strip("\"'")
+        i += 1
     return meta, body
 
 

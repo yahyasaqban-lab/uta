@@ -39,11 +39,37 @@ export const UTA_LOGO = `
 `
 
 const API_BASE = ''
+const TOKEN_STORAGE_KEY = 'uta_api_token'
+
+export function getApiToken() {
+  if (typeof window === 'undefined') return ''
+  try {
+    const hash = window.location.hash || ''
+    const hashMatch = hash.match(/[#&]token=([^&]+)/)
+    const params = new URLSearchParams(window.location.search || '')
+    const queryTok = params.get('token')
+    const incoming = hashMatch ? decodeURIComponent(hashMatch[1]) : (queryTok || '')
+    if (incoming) {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, incoming)
+      if (queryTok) params.delete('token')
+      const cleanSearch = params.toString()
+      const cleanHash = hashMatch ? hash.replace(/[#&]token=[^&]+/, '').replace(/^&/, '#') : hash
+      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${cleanHash === '#' ? '' : cleanHash}`
+      window.history.replaceState(null, '', cleanUrl)
+      return incoming
+    }
+    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
 
 async function apiFetch(path, options = {}) {
   const url = `${API_BASE}${path}`
+  const token = getApiToken()
+  const authHeader = token ? { Authorization: `Bearer ${token}` } : {}
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options.headers },
+    headers: { 'Content-Type': 'application/json', ...authHeader, ...options.headers },
     ...options,
   })
   if (!res.ok) {

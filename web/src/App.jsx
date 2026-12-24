@@ -17,8 +17,8 @@ import GatewayHub from './components/GatewayHub.jsx'
 import {
   fetchFileTree, readFile, writeFile, getIcon, getLang,
   fetchHealth, fetchConfig, updateConfig, fetchModels, resetChat,
-  fetchGitStatus, fetchGitBranches,
-  aiCodeAction, UTA_LOGO, aiComplete, aiInlineEdit,
+  fetchGitStatus, fetchGitBranches, gitPull,
+  aiCodeAction, UTA_LOGO, aiComplete, aiInlineEdit, getApiToken,
 } from './utils.js'
 
 export default function App() {
@@ -62,6 +62,7 @@ export default function App() {
   const streamingTextRef = useRef('')
   const [activeTools, setActiveTools] = useState([])
   const activeToolsRef = useRef([])
+  const [liveActivity, setLiveActivity] = useState(null)
   const [pendingApproval, setPendingApproval] = useState(null)
   const [isStreaming, setIsStreaming] = useState(false)
   const [chatModel, setChatModel] = useState('auto')
@@ -127,7 +128,9 @@ export default function App() {
   // ===== CHAT WS =====
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsUrl = `${protocol}//${window.location.host}/ws/chat-enhanced`
+    const wsToken = getApiToken()
+    const tokQs = wsToken ? `?token=${encodeURIComponent(wsToken)}` : ''
+    const wsUrl = `${protocol}//${window.location.host}/ws/chat-enhanced${tokQs}`
     const socket = new WebSocket(wsUrl)
     socket.onopen = () => {
       setStatus(s => ({ ...s, ws: 'connected' }))
@@ -137,17 +140,35 @@ export default function App() {
     socket.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data)
-        if (data.type === 'stream' || data.type === 'token') {
+        if (data.type === 'status') {
+          if (data.phase === 'streaming') {
+            setLiveActivity(null)
+          } else if (data.text) {
+            setIsStreaming(true)
+            setLiveActivity({ text: data.text, detail: '', startedAt: Date.now() })
+          }
+        } else if (data.type === 'stream' || data.type === 'token') {
           setIsStreaming(true)
+          setLiveActivity(null)
           const chunk = data.content || ''
           streamingTextRef.current += chunk
           setStreamingText(streamingTextRef.current)
         } else if (data.type === 'tool_start') {
           setIsStreaming(true)
+          setLiveActivity({
+            text: data.action || `Running ${data.name}`,
+            detail: '',
+            startedAt: Date.now(),
+          })
           const next = [...activeToolsRef.current, { id: data.id, name: data.name, args: data.args, status: 'running', lastLine: '', liveLines: [] }]
           activeToolsRef.current = next
           setActiveTools(next)
         } else if (data.type === 'tool_progress') {
+          setLiveActivity(prev => (
+            prev
+              ? { ...prev, detail: data.line || prev.detail }
+              : { text: `Running ${data.name}`, detail: data.line || '', startedAt: Date.now() }
+          ))
           const next = activeToolsRef.current.map(t =>
             t.id === data.id
               ? { ...t, lastLine: data.line || '', liveLines: [...(t.liveLines || []).slice(-11), data.line].filter(Boolean) }
@@ -161,10 +182,12 @@ export default function App() {
           )
           activeToolsRef.current = next
           setActiveTools(next)
+          setLiveActivity({ text: 'Analyzing results…', detail: '', startedAt: Date.now() })
         } else if (data.type === 'approval_required') {
           setPendingApproval({ id: data.id, command: data.command, level: data.level })
         } else if (data.type === 'response' || data.type === 'done') {
           setIsStreaming(false)
+          setLiveActivity(null)
           setPendingApproval(null)
           const finalText = data.content || data.full_content || streamingTextRef.current || '(done)'
           const finishedTools = activeToolsRef.current
@@ -175,6 +198,7 @@ export default function App() {
           setActiveTools([])
         } else if (data.type === 'error') {
           setIsStreaming(false)
+          setLiveActivity(null)
           setPendingApproval(null)
           streamingTextRef.current = ''
           activeToolsRef.current = []
@@ -185,6 +209,7 @@ export default function App() {
       } catch {
         if (typeof e.data === 'string') {
           setIsStreaming(true)
+          setLiveActivity(null)
           streamingTextRef.current += e.data
           setStreamingText(streamingTextRef.current)
         }
@@ -198,7 +223,9 @@ export default function App() {
   const [terminalConnected, setTerminalConnected] = useState(false)
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsUrl = `${protocol}//${window.location.host}/ws/terminal`
+    const wsToken = getApiToken()
+    const tokQs = wsToken ? `?token=${encodeURIComponent(wsToken)}` : ''
+    const wsUrl = `${protocol}//${window.location.host}/ws/terminal${tokQs}`
     const socket = new WebSocket(wsUrl)
     socket.onopen = () => setTerminalConnected(true)
     socket.onclose = () => setTerminalConnected(false)
@@ -1105,6 +1132,7 @@ export default function App() {
                   onStop={stopChat}
                   streamingText={streamingText}
                   activeTools={activeTools}
+                  liveActivity={liveActivity}
                   pendingApproval={pendingApproval}
                   onApprovalResponse={handleApprovalResponse}
                   isStreaming={isStreaming}
@@ -1139,6 +1167,7 @@ export default function App() {
                 onStop={stopChat}
                 streamingText={streamingText}
                 activeTools={activeTools}
+                liveActivity={liveActivity}
                 pendingApproval={pendingApproval}
                 onApprovalResponse={handleApprovalResponse}
                 isStreaming={isStreaming}
@@ -1165,7 +1194,7 @@ export default function App() {
         branch={currentBranch}
         onBranchClick={() => handleMobileNav('git')}
         onPull={() => {
-          fetch('/api/git/pull', { method: 'POST' })
+          gitPull()
             .then(() => fetchGitStatus().then(d => setCurrentBranch(d.branch || 'main')))
             .catch(() => {})
         }}

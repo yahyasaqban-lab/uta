@@ -38,6 +38,67 @@ def _content_text(content) -> str:
     return str(content or "")
 
 
+def describe_tool_action(name: str, args: dict | str | None) -> tuple[str, str]:
+    """Return (doing_label, done_label) for human-readable real-time CLI/GUI progress."""
+    parsed: dict = {}
+    if isinstance(args, dict):
+        parsed = args
+    elif isinstance(args, str):
+        raw = args.strip()
+        if raw.startswith("{"):
+            try:
+                loaded = json.loads(raw)
+                if isinstance(loaded, dict):
+                    parsed = loaded
+            except Exception:
+                pass
+
+    def _clip(val: object, limit: int = 56) -> str:
+        s = " ".join(str(val or "").split())
+        return (s[:limit - 1] + "…") if len(s) > limit else s
+
+    t = (name or "").strip()
+    if t == "bash":
+        cmd = _clip(parsed.get("command") or parsed.get("cmd") or "", 60)
+        return (f"Running: {cmd}" if cmd else "Running command", f"Ran: {cmd}" if cmd else "Ran command")
+    if t in ("read", "read_file"):
+        p = _clip(parsed.get("p") or parsed.get("path") or "")
+        return (f"Reading {p}" if p else "Reading file", f"Read {p}" if p else "Read file")
+    if t in ("write", "write_file"):
+        p = _clip(parsed.get("p") or parsed.get("path") or "")
+        return (f"Writing {p}" if p else "Writing file", f"Wrote {p}" if p else "Wrote file")
+    if t in ("edit", "edit_file", "multi_edit"):
+        p = _clip(parsed.get("p") or parsed.get("path") or "")
+        return (f"Editing {p}" if p else "Editing file", f"Edited {p}" if p else "Edited file")
+    if t == "glob":
+        pat = _clip(parsed.get("pattern") or parsed.get("pat") or "")
+        return (f"Finding files {pat}" if pat else "Finding files", f"Found files {pat}" if pat else "Found files")
+    if t == "grep":
+        pat = _clip(parsed.get("pattern") or parsed.get("query") or "")
+        return (f"Searching code for {pat}" if pat else "Searching code", f"Searched code for {pat}" if pat else "Searched code")
+    if t == "web_search":
+        q = _clip(parsed.get("query") or parsed.get("q") or "")
+        return (f"Searching web for {q}" if q else "Searching web", f"Searched web for {q}" if q else "Searched web")
+    if t == "web_fetch":
+        u = _clip(parsed.get("url") or "")
+        return (f"Fetching {u}" if u else "Fetching page", f"Fetched {u}" if u else "Fetched page")
+    if t == "use_skill":
+        sn = _clip(parsed.get("name") or "")
+        return (f"Loading skill {sn}" if sn else "Loading skill", f"Loaded skill {sn}" if sn else "Loaded skill")
+    if t == "list_skills":
+        q = _clip(parsed.get("query") or "")
+        return (f"Searching skills '{q}'" if q else "Listing skills", "Listed skills")
+    if t == "git_status":
+        return ("Checking git status", "Checked git status")
+    if t == "git_diff":
+        return ("Checking git diff", "Checked git diff")
+    if t == "git_log":
+        return ("Checking git log", "Checked git log")
+    if t == "git_commit":
+        return ("Creating git commit", "Created git commit")
+    return (f"Running {t}", f"Completed {t}")
+
+
 def _content_char_est(content) -> int:
     if isinstance(content, list):
         total = 0
@@ -489,9 +550,15 @@ TOOL: toolName("arg1", "arg2")"""
 
             self.turn_count = turn + 1
             yield {"type": "turn", "turn": self.turn_count, "max_turns": self.max_turns}
+            yield {
+                "type": "status",
+                "phase": "thinking",
+                "text": "Thinking" if turn == 0 else f"Analyzing results (step {self.turn_count})",
+            }
 
             resp = ""
             native_tool_calls = []
+            emitted_stream = False
 
             try:
                 if self.provider == "hayula_saif" or (self.client is None and self.provider == "offline"):
@@ -517,10 +584,15 @@ TOOL: toolName("arg1", "arg2")"""
                         saif_result = json.loads(saif_resp.read())
                     resp = saif_result.get("response", "")
                     if resp:
+                        yield {"type": "status", "phase": "streaming", "text": ""}
+                        emitted_stream = True
                         yield {"type": "stream", "content": resp}
                 else:
                     for item in self._call_llm_stream(stop_event=stop_event):
                         if item[0] == "token":
+                            if not emitted_stream:
+                                yield {"type": "status", "phase": "streaming", "text": ""}
+                                emitted_stream = True
                             yield {"type": "stream", "content": item[1]}
                         elif item[0] == "final":
                             resp, native_tool_calls = item[1], item[2]
@@ -550,7 +622,16 @@ TOOL: toolName("arg1", "arg2")"""
                     except Exception:
                         kwargs = {}
                     args_preview = json.dumps(kwargs, ensure_ascii=False)[:120]
-                    yield {"type": "tool_start", "id": tc_id, "name": tname, "args": args_preview}
+                    doing_act, done_act = describe_tool_action(tname, kwargs)
+                    step_t0 = time.monotonic()
+                    yield {
+                        "type": "tool_start",
+                        "id": tc_id,
+                        "name": tname,
+                        "args": args_preview,
+                        "action": doing_act,
+                        "summary": done_act,
+                    }
 
                     file_path = kwargs.get("p") or kwargs.get("path") if tname in ("read", "write", "edit", "grep", "glob") else None
                     verdict = self.hooks.pre(tname, file_path, kwargs)
@@ -586,7 +667,15 @@ TOOL: toolName("arg1", "arg2")"""
                         hook_results.extend(post_v.messages)
 
                     rtxt = result[:2000] + ("..." if len(result) > 2000 else "")
-                    yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
+                    yield {
+                        "type": "tool_result",
+                        "id": tc_id,
+                        "name": tname,
+                        "result": rtxt,
+                        "hooks": hook_results,
+                        "duration": round(time.monotonic() - step_t0, 2),
+                        "summary": done_act,
+                    }
 
                     tool_content = rtxt + (("\n" + "\n".join(hook_results)) if hook_results else "")
                     self.msg.append({
@@ -617,7 +706,16 @@ TOOL: toolName("arg1", "arg2")"""
                 for idx, (tname, kwargs) in enumerate(xml_calls):
                     tc_id = f"xml_{self.turn_count}_{idx}"
                     args_preview = json.dumps(kwargs, ensure_ascii=False)[:120]
-                    yield {"type": "tool_start", "id": tc_id, "name": tname, "args": args_preview}
+                    doing_act, done_act = describe_tool_action(tname, kwargs)
+                    step_t0 = time.monotonic()
+                    yield {
+                        "type": "tool_start",
+                        "id": tc_id,
+                        "name": tname,
+                        "args": args_preview,
+                        "action": doing_act,
+                        "summary": done_act,
+                    }
                     file_path = kwargs.get("p") or kwargs.get("path") if tname in ("read", "write", "edit", "grep", "glob") else None
                     verdict = self.hooks.pre(tname, file_path, kwargs)
                     if verdict.rewrite:
@@ -650,7 +748,15 @@ TOOL: toolName("arg1", "arg2")"""
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
                     rtxt = result[:1500] + ("..." if len(result) > 1500 else "")
-                    yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
+                    yield {
+                        "type": "tool_result",
+                        "id": tc_id,
+                        "name": tname,
+                        "result": rtxt,
+                        "hooks": hook_results,
+                        "duration": round(time.monotonic() - step_t0, 2),
+                        "summary": done_act,
+                    }
                     combined.append(f"<tool_{idx+1}> {tname}({args_preview})\n{rtxt}\n</tool_{idx+1}>")
                 self.msg.append({"role": "user", "content": "\n".join(combined)})
                 self._maybe_compact(turn)
@@ -662,9 +768,25 @@ TOOL: toolName("arg1", "arg2")"""
                 for i, (tool_str, tool_result, hook_results) in enumerate(results):
                     tname = tool_str.split("(", 1)[0]
                     tc_id = f"txt_{self.turn_count}_{i}"
-                    yield {"type": "tool_start", "id": tc_id, "name": tname, "args": tool_str}
+                    doing_act, done_act = describe_tool_action(tname, tool_str)
+                    yield {
+                        "type": "tool_start",
+                        "id": tc_id,
+                        "name": tname,
+                        "args": tool_str,
+                        "action": doing_act,
+                        "summary": done_act,
+                    }
                     rtxt = tool_result[:1500] + ("..." if len(tool_result) > 1500 else "")
-                    yield {"type": "tool_result", "id": tc_id, "name": tname, "result": rtxt, "hooks": hook_results}
+                    yield {
+                        "type": "tool_result",
+                        "id": tc_id,
+                        "name": tname,
+                        "result": rtxt,
+                        "hooks": hook_results,
+                        "duration": 0.0,
+                        "summary": done_act,
+                    }
                     combined += f"\n<tool_{i+1}> {tool_str}\n{rtxt}\n</tool_{i+1}>"
                     if hook_results:
                         combined += f"\n<hooks_{i+1}>\n" + "\n".join(hook_results) + "\n</hooks_{i+1}>"
