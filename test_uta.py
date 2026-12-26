@@ -360,26 +360,34 @@ try:
     check("hello world\n" in out_stream and "ﻢﻟﺎﻌﻟﺎﺑ ﺎﺒﺣﺮﻣ\n" in out_stream,
           "Arabic — ArabicStreamWrapper streams ASCII untouched and shapes Arabic lines")
 
-    # Auto-detection respects TERMUX_VERSION & UTA_ARABIC_FIX
+    # Auto-detection respects TERMUX_VERSION, TERMUX_BIDI & UTA_ARABIC_FIX
     orig_tv = os.environ.get("TERMUX_VERSION")
     orig_af = os.environ.get("UTA_ARABIC_FIX")
+    orig_tb = os.environ.get("TERMUX_BIDI")
     try:
         os.environ.pop("UTA_ARABIC_FIX", None)
+        os.environ.pop("TERMUX_BIDI", None)
         os.environ["TERMUX_VERSION"] = "0.118.1"
         check(at.is_termux() and at.needs_arabic_fix("auto"),
               "Arabic — auto-enables on Termux (TERMUX_VERSION)")
+        os.environ["TERMUX_VERSION"] = "0.119.0"
+        os.environ["TERMUX_BIDI"] = "1"
+        check(at.has_native_terminal_bidi() and not at.needs_arabic_fix("auto"),
+              "Arabic — auto-disables shaping when TERMUX_BIDI=1 advertises native BiDi")
+        check(at.needs_arabic_fix("on"),
+              "Arabic — explicit mode='on' overrides TERMUX_BIDI=1")
+        os.environ["UTA_ARABIC_FIX"] = "on"
+        check(at.needs_arabic_fix("auto"),
+              "Arabic — UTA_ARABIC_FIX=on overrides TERMUX_BIDI=1")
         os.environ["UTA_ARABIC_FIX"] = "off"
         check(not at.needs_arabic_fix("auto"),
               "Arabic — UTA_ARABIC_FIX=off overrides auto detection")
     finally:
-        if orig_tv is None:
-            os.environ.pop("TERMUX_VERSION", None)
-        else:
-            os.environ["TERMUX_VERSION"] = orig_tv
-        if orig_af is None:
-            os.environ.pop("UTA_ARABIC_FIX", None)
-        else:
-            os.environ["UTA_ARABIC_FIX"] = orig_af
+        for _k, _v in (("TERMUX_VERSION", orig_tv), ("UTA_ARABIC_FIX", orig_af), ("TERMUX_BIDI", orig_tb)):
+            if _v is None:
+                os.environ.pop(_k, None)
+            else:
+                os.environ[_k] = _v
 except Exception as e:
     check(False, f"Arabic terminal checks failed: {e}")
 print()

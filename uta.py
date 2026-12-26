@@ -1121,6 +1121,7 @@ def main():
         env_ov = os.environ.get("UTA_ARABIC_FIX") or os.environ.get("UTA_RTL")
         print(f"  \x1b[1mArabic Terminal Support\x1b[0m")
         print(f"    Termux detected : {'yes' if arabic_terminal.is_termux() else 'no'}")
+        print(f"    Native BiDi env : {'yes (auto-passthrough)' if arabic_terminal.has_native_terminal_bidi() else 'no'}")
         print(f"    Mode            : {cfg_mode}" + (f" (env override: {env_ov})" if env_ov else ""))
         print(f"    Active          : {'on (shaping + BiDi)' if active else 'off (native terminal BiDi)'}")
         print(f"    RTL alignment   : {'right' if align_on else 'left'}")

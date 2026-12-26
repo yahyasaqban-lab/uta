@@ -33,6 +33,11 @@ _RESET = "\x1b[0m"
 _TRUTHY = {"1", "true", "yes", "on", "enable", "enabled"}
 _FALSY = {"0", "false", "no", "off", "disable", "disabled"}
 
+# Standard VTE/freedesktop implicit terminal BiDi mode (DECSET 2501) and env signals.
+DECSET_BIDI_DISABLE = "\x1b[?2501l"
+DECSET_BIDI_ENABLE = "\x1b[?2501h"
+_NATIVE_BIDI_ENVS = ("TERMUX_BIDI", "TERMUX_APP__BIDI_ENABLED", "VTE_BIDI")
+
 
 def has_arabic(text: str) -> bool:
     return bool(text and _ARABIC_RE.search(text))
@@ -54,13 +59,27 @@ def is_termux() -> bool:
         return False
 
 
+def has_native_terminal_bidi() -> bool:
+    """Return True when the host terminal advertises native BiDi + shaping support."""
+    for key in _NATIVE_BIDI_ENVS:
+        val = os.environ.get(key)
+        if val is not None:
+            low = val.strip().lower()
+            if low in _TRUTHY:
+                return True
+            if low in _FALSY:
+                return False
+    return False
+
+
 def needs_arabic_fix(mode: str | None = None) -> bool:
     """Decide whether terminal Arabic shaping + BiDi should be active.
 
     Precedence:
     1. `UTA_ARABIC_FIX`, `UTA_RTL`, or `UTA_RTL_SHAPING` environment variable (`on`/`off`/`auto`)
     2. `mode` argument (from config `arabic_fix`: `on`/`off`/`auto`)
-    3. `auto` -> enabled on Termux, disabled on native-BiDi desktop terminals
+    3. `auto` -> disabled if host advertises native BiDi (`TERMUX_BIDI=1`, etc.),
+       otherwise enabled on stock Termux and disabled on desktop terminals.
     """
     env = (
         os.environ.get("UTA_ARABIC_FIX")
@@ -77,6 +96,8 @@ def needs_arabic_fix(mode: str | None = None) -> bool:
     if m in _TRUTHY:
         return True
     if m in _FALSY:
+        return False
+    if has_native_terminal_bidi():
         return False
     return is_termux()
 

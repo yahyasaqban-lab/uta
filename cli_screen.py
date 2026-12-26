@@ -243,6 +243,12 @@ class PinnedScreen:
             self.arabic_align = bool(align)
         if self.active:
             with self._lock:
+                if getattr(self._real, "isatty", lambda: False)():
+                    self._w(
+                        arabic_terminal.DECSET_BIDI_DISABLE
+                        if self.arabic_fix
+                        else arabic_terminal.DECSET_BIDI_ENABLE
+                    )
                 self._paint_all()
 
     # ── geometry ──────────────────────────────────────────────
@@ -378,6 +384,8 @@ class PinnedScreen:
         self.title, self.subtitle, self.status = title, subtitle, status
         self.active = True
         self._real = sys.stdout
+        if self.arabic_fix and getattr(self._real, "isatty", lambda: False)():
+            self._w(arabic_terminal.DECSET_BIDI_DISABLE)
         sys.stdout = _Tee(self, self._real)
         signal.signal(signal.SIGWINCH, self._on_resize)
         atexit.register(self.stop)
@@ -396,6 +404,8 @@ class PinnedScreen:
         self.menu = []
         top_footer = rows - self._footer_drawn + 1
         self._w("\x1b[r\x1b[?2004l")
+        if self.arabic_fix and getattr(self._real, "isatty", lambda: False)():
+            self._w(arabic_terminal.DECSET_BIDI_ENABLE)
         for r in range(top_footer, rows + 1):
             self._w(f"\x1b[{r};1H\x1b[2K")
         self._w(f"\x1b[{top_footer};1H")
