@@ -522,6 +522,148 @@ except Exception as e:
     check(False, f"Ephemeral activity / security checks failed: {e}")
 print()
 
+# 21. Playwright runtime, hayula-siyaq compression, and deep_research wiring
+try:
+    import tempfile as _tf2
+    import threading as _th
+    from concurrent.futures import ThreadPoolExecutor as _TPE
+    from http.server import BaseHTTPRequestHandler as _BHRH, HTTPServer as _HTTPSrv
+    from pathlib import Path as _P2
+    from core import Agent as _Agent, describe_tool_action as _dta
+    from deep_research import DeepResearchRunner as _DRR
+    from siyaq_bridge import SiyaqBridge as _SB
+    from tools.browser import PlaywrightBrowser as _PB, playwright_available as _pw_avail
+
+    # Verify new tools registered & action labels
+    check("browser_action" in tmap and "browser_screenshot" in tmap and "deep_research" in tmap,
+          "Tools — browser_action, browser_screenshot, and deep_research registered")
+    check(_dta("browser_action", {"action": "navigate", "url": "https://example.com"})[0].startswith("Browser navigate"),
+          "Activity — describe_tool_action formats browser_action")
+    check(_dta("deep_research", {"topic": "Local LLMs"})[0].startswith("Deep researching"),
+          "Activity — describe_tool_action formats deep_research")
+
+    # SiyaqBridge checks
+    sb = _SB(cwd=_P2(uta_dir), enabled=True, min_chars=120)
+    check("hayula-siyaq" in sb.backend and sb.patterns_loaded >= 30,
+          f"Siyaq — loaded real hayula-siyaq backend ({sb.patterns_loaded} patterns)")
+    exact_code = "def foo():\n    return 1\n" * 40
+    check(sb.compress_tool_output("read", exact_code) == exact_code,
+          "Siyaq — never alters exact code reads ('read' tool untouched)")
+    noisy_cli = (
+        "\x1b[32mINFO\x1b[0m /home/y7/projects/very_long_repository_directory_name/file.py "
+        "sha=0123456789abcdef0123456789abcdef01234567   \n"
+    ) * 15
+    comp_cli = sb.compress_tool_output("bash", noisy_cli)
+    check(len(comp_cli) < len(noisy_cli) and "\n" in comp_cli and "\x1b[" not in comp_cli,
+          f"Siyaq — compresses noisy bash output while preserving newlines ({len(noisy_cli)} -> {len(comp_cli)} chars)")
+    check(sb.chars_saved > 0 and sb.est_tokens_saved >= 0,
+          f"Siyaq — tracks telemetry ({sb.chars_saved} chars saved, ~{sb.est_tokens_saved} tokens)")
+
+    # Slash commands & history compaction via Siyaq
+    ag_sq = _Agent(cwd=_P2(uta_dir), mode="allow", cfg=cfg_test)
+    check("Siyaq Compression:" in (ag_sq._handle_special_commands("/siyaq") or ""),
+          "Agent — /siyaq reports compression status")
+    check("OFF" in (ag_sq._handle_special_commands("/siyaq off") or "") and not ag_sq.siyaq.enabled,
+          "Agent — /siyaq off disables compression")
+    check("ON" in (ag_sq._handle_special_commands("/siyaq on") or "") and ag_sq.siyaq.enabled,
+          "Agent — /siyaq on re-enables compression")
+    ag_sq.siyaq.min_chars = 100
+    ag_sq.msg = [{"role": "system", "content": "sys"}, {"role": "user", "content": "task"}] + [
+        {"role": "tool", "tool_call_id": f"c{i}", "content": noisy_cli} for i in range(10)
+    ]
+    saved_hist = ag_sq.siyaq.compress_history_messages(ag_sq.msg, keep_recent=4)
+    check(saved_hist > 0, f"Siyaq — compresses older tool history in place ({saved_hist} chars saved)")
+    ag_sq.msg = [{"role": "system", "content": "sys"}, {"role": "user", "content": "task"}] + [
+        {"role": "assistant", "content": f"step {i} " + noisy_cli[:150]} for i in range(22)
+    ]
+    ag_sq._smart_compact()
+    check("Digest:" in ag_sq.msg[1]["content"], "Agent — _smart_compact embeds Siyaq-compressed digest")
+
+    # DeepResearchRunner checks (mocked web + LLM, workspace-confined report)
+    with _tf2.TemporaryDirectory() as _dr_ws:
+        class _FakeWeb:
+            def search_structured(self, q, max_results=3):
+                return [
+                    {"title": f"Doc for {q[:20]}", "url": f"https://example.org/{abs(hash(q)) % 10000}", "snippet": f"Summary about {q}"},
+                ]
+            def fetch(self, url):
+                return f"<html><body><h1>Title</h1><p>Detailed evidence from {url}. " + ("Extra noise   " * 60) + "</p></body></html>"
+
+        def _fake_llm(sys_p, user_p):
+            if "JSON array" in sys_p:
+                return '["Architecture of Uta", "Playwright integration details", "Siyaq compression savings"]'
+            return "## Summary\nUta integrates deep research [1].\n\n## Findings\nVerified [1][2].\n\n## Disagreements & Evidence Gaps\nNone.\n\n## Sources\n1. Doc [1]"
+
+        runner = _DRR(cwd=_P2(_dr_ws), web_tools=_FakeWeb(), siyaq=sb, llm_call=_fake_llm)
+        progress_lines = []
+        rep = runner.run("Uta Platform Audit", depth="quick", save_report=True, max_sources=4,
+                         on_output=lambda _n, ln: progress_lines.append(ln))
+        rep_file = _P2(_dr_ws) / "report-uta-platform-audit.md"
+        check("[1]" in rep and "## Sources" in rep and rep_file.is_file(),
+              "DeepResearch — plans, searches/fetches in parallel, synthesizes cited report & saves file")
+        check(len(progress_lines) >= 3, f"DeepResearch — emits live progress ({len(progress_lines)} events)")
+
+        # Offline extractive fallback
+        runner_off = _DRR(cwd=_P2(_dr_ws), web_tools=_FakeWeb(), siyaq=sb, llm_call=None)
+        rep_off = runner_off.run("Offline Topic", depth="quick", save_report=False, max_sources=2)
+        check("## Summary" in rep_off and "## Findings" in rep_off and "## Sources" in rep_off,
+              "DeepResearch — extractive fallback works cleanly offline without LLM")
+
+    # PlaywrightBrowser safety + live E2E test
+    with _tf2.TemporaryDirectory() as _pw_ws:
+        pb = _PB(cwd=_P2(_pw_ws), perm=perm_cb, cfg=cfg_test)
+        bad_url_res = pb.action(action="navigate", url="file:///etc/passwd")
+        check("Only http:// and https://" in bad_url_res, "Browser — blocks non-HTTP URL schemes")
+        bad_shot_res = pb.action(action="screenshot", path="../escape.png")
+        check("outside the workspace" in bad_shot_res, "Browser — blocks screenshot path traversal")
+
+        if _pw_avail():
+            _HTML = (
+                "<!doctype html><html><head><title>Uta PW Test</title></head><body>"
+                "<h1>Uta Playwright</h1>"
+                "<input id='q' data-testid='q-input' />"
+                "<button data-testid='go' onclick=\"document.getElementById('res').innerText='OK:'+document.getElementById('q').value\">Go</button>"
+                "<div id='res'>idle</div></body></html>"
+            )
+            class _H(_BHRH):
+                def do_GET(self):
+                    b = _HTML.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(b)))
+                    self.end_headers()
+                    self.wfile.write(b)
+                def log_message(self, *args):
+                    return
+            srv = _HTTPSrv(("127.0.0.1", 0), _H)
+            port = srv.server_address[1]
+            th = _th.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                url = f"http://127.0.0.1:{port}/"
+                nav = pb.action(action="navigate", url=url)
+                check("Uta PW Test" in nav and "Uta Playwright" in nav, "Browser — Playwright navigates live page")
+                snap = json.loads(pb.action(action="snapshot"))
+                sels = [x["selector"] for x in snap.get("interactive", [])]
+                check('[data-testid="q-input"]' in sels and '[data-testid="go"]' in sels,
+                      "Browser — snapshot returns deterministic selectors")
+                with _TPE(max_workers=2) as ex:
+                    ex.submit(pb.action, action="fill", selector='[data-testid="q-input"]', value="Siyaq").result()
+                    ex.submit(pb.action, action="click", selector='[data-testid="go"]').result()
+                    txt = ex.submit(pb.action, action="text", selector="#res").result()
+                check("OK:Siyaq" in txt, "Browser — cross-thread fill/click/text actions succeed")
+                shot_res = json.loads(pb.screenshot(path="shots/uta.png"))
+                check((_P2(_pw_ws) / "shots" / "uta.png").is_file() and shot_res["bytes"] > 100,
+                      "Browser — screenshot saves PNG inside workspace")
+            finally:
+                pb.close()
+                srv.shutdown()
+                srv.server_close()
+    ag_sq.close()
+except Exception as e:
+    check(False, f"Playwright / Siyaq / DeepResearch checks failed: {e}")
+print()
+
 # ── Summary ──
 print("=" * 50)
 if errors == 0:

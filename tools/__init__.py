@@ -13,6 +13,7 @@ from pathlib import Path
 from .files import FileTools
 from .git import GitTools
 from .web import WebTools
+from .browser import PlaywrightBrowser
 from .mcp import MCPManager
 from .skills import SkillTools
 
@@ -22,18 +23,28 @@ _ANSI_STRIP_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 class ToolRegistry:
     """Central registry that collects all built-in tools + MCP tools."""
 
-    def __init__(self, cwd, perm, cfg):
+    def __init__(self, cwd, perm, cfg, siyaq=None, llm_call=None):
         self.cwd = Path(cwd)
         self.perm = perm
         self.cfg = cfg
+        self.siyaq = siyaq
+        self.llm_call = llm_call
         self.file_tools = FileTools(cwd, perm, cfg)
         self.git_tools = GitTools(cwd, perm)
-        self.web_tools = WebTools()
+        self.browser = PlaywrightBrowser(self.cwd, perm, cfg)
+        self.web_tools = WebTools(browser=self.browser)
         self.mcp = MCPManager(cfg)
         self.skill_tools = SkillTools(self.cwd)
         self._mcp_tools_loaded = False
         self.on_output = None
         self.stop_event = None
+
+    def close(self):
+        """Release persistent runtime resources (e.g., Playwright browser session)."""
+        try:
+            self.browser.close()
+        except Exception:
+            pass
 
     def get_tool_map(self):
         """Return dict of name -> callable for all tools."""
@@ -52,9 +63,12 @@ class ToolRegistry:
             "git_log": self.git_tools.log,
             "git_commit": self.git_tools.commit,
             "git_push_pr": self.git_tools.push_pr,
-            # Web
+            # Web & Browser (Playwright runtime)
             "web_search": self.web_tools.search,
             "web_fetch": self.web_tools.fetch,
+            "browser_action": self.browser.action,
+            "browser_screenshot": self.browser.screenshot,
+            "deep_research": self.deep_research,
             # Skills
             "use_skill": self.skill_tools.use_skill,
             "list_skills": self.skill_tools.list_skills,
@@ -354,3 +368,25 @@ class ToolRegistry:
             return out.strip()[:4000] or f"(exit {r.returncode})"
         except Exception as e:
             return f"Hayula error: {e}"
+
+    def deep_research(self, topic: str, depth: str = "standard", save_report: bool = True, max_sources: int = 8) -> str:
+        """Run multi-step deep research (plan -> parallel search & fetch -> Siyaq compression -> cited Markdown report)."""
+        try:
+            from deep_research import DeepResearchRunner
+
+            runner = DeepResearchRunner(
+                cwd=self.cwd,
+                web_tools=self.web_tools,
+                siyaq=self.siyaq,
+                llm_call=self.llm_call,
+            )
+            return runner.run(
+                topic=topic,
+                depth=depth,
+                save_report=bool(save_report),
+                max_sources=int(max_sources or 8),
+                on_output=self.on_output,
+                stop_event=self.stop_event,
+            )
+        except Exception as e:
+            return f"Deep research error: {e}"

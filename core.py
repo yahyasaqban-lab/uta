@@ -28,6 +28,7 @@ from tools import ToolRegistry
 from hooks import HookRunner
 from memory import Memory
 from plan import PlanManager
+from siyaq_bridge import SiyaqBridge
 
 
 def _content_text(content) -> str:
@@ -82,6 +83,18 @@ def describe_tool_action(name: str, args: dict | str | None) -> tuple[str, str]:
     if t == "web_fetch":
         u = _clip(parsed.get("url") or "")
         return (f"Fetching {u}" if u else "Fetching page", f"Fetched {u}" if u else "Fetched page")
+    if t == "browser_action":
+        act = _clip(parsed.get("action") or "action", 24)
+        target = _clip(parsed.get("url") or parsed.get("selector") or "", 40)
+        suffix = f" ({target})" if target else ""
+        return (f"Browser {act}{suffix}", f"Browser {act}{suffix}")
+    if t == "browser_screenshot":
+        u = _clip(parsed.get("url") or parsed.get("path") or "", 48)
+        return (f"Capturing screenshot {u}".strip(), f"Captured screenshot {u}".strip())
+    if t == "deep_research":
+        topic = _clip(parsed.get("topic") or "", 48)
+        return (f"Deep researching {topic}" if topic else "Running deep research",
+                f"Researched {topic}" if topic else "Completed deep research")
     if t == "use_skill":
         sn = _clip(parsed.get("name") or "")
         return (f"Loading skill {sn}" if sn else "Loading skill", f"Loaded skill {sn}" if sn else "Loaded skill")
@@ -226,7 +239,16 @@ class Agent:
         if mode:
             self.perm.mode = mode
         self.cost = CostTracker(self.cfg.get_model())
-        self.tools = ToolRegistry(self.cwd, self.perm, self.cfg)
+        self.siyaq = SiyaqBridge(
+            cwd=self.cwd,
+            enabled=bool(self.cfg.get("siyaq_compress", True)),
+            min_chars=int(self.cfg.get("siyaq_min_chars", 600)),
+        )
+        self.tools = ToolRegistry(
+            self.cwd, self.perm, self.cfg,
+            siyaq=self.siyaq,
+            llm_call=self._simple_llm_call,
+        )
         self.hooks = HookRunner(self.cwd)
         self.memory = Memory(self.cfg)
         self.planner = PlanManager()
@@ -237,6 +259,31 @@ class Agent:
         self.client, self.model, self.provider = self._init_model()
         self.cost.free = self.is_local()
         self._compact_count = 0
+
+    def _simple_llm_call(self, system_prompt: str, user_prompt: str) -> str:
+        """Single-turn text completion helper used by deep_research and internal pipelines."""
+        if self.client is None or self.provider == "offline":
+            return ""
+        r = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=self.cfg.get("temperature", 0.3),
+            max_tokens=4096,
+            timeout=90,
+        )
+        if hasattr(r, "usage") and r.usage:
+            self.cost.add_usage(r.usage.prompt_tokens or 0, r.usage.completion_tokens or 0)
+        return (r.choices[0].message.content or "").strip()
+
+    def close(self):
+        """Release persistent resources (such as Playwright browser sessions)."""
+        try:
+            self.tools.close()
+        except Exception:
+            pass
 
     # Rough context sizes by model-name fragment, used when the server cannot tell us.
     _KNOWN_WINDOWS = [
@@ -456,7 +503,7 @@ class Agent:
         return f"""You are Uta, a friendly, sharp AI pair-programmer and coding agent running at {self.cwd} (Model: {provider}/{model}).
 
 ## 🪪 UTA IDENTITY & SELF-KNOWLEDGE
-- **What Uta is**: An open-source (MIT), local-first AI coding agent platform by HayulaLab (CLI, Chat, TUI, Web IDE, Tauri Desktop app on macOS/Windows/Linux, Daemon with Telegram/Discord gateways, VS Code & Chrome extensions, local file/git/shell/LSP/MCP tools, hooks, and 116+ on-demand skills).
+- **What Uta is**: An open-source (MIT), local-first AI coding agent platform by HayulaLab (CLI, Chat, TUI, Web IDE, Tauri Desktop app on macOS/Windows/Linux, Daemon with Telegram/Discord gateways, VS Code & Chrome extensions, local file/git/shell/LSP/MCP/Playwright browser tools, deep research, Siyaq token compression, hooks, and 121 on-demand skills).
 - **Agent vs. Model**: Uta is the model-agnostic agent harness (zero subscription, no vendor lock-in: runs local engines like Ollama, Hayula, llama.cpp, MLX, vLLM or user-supplied cloud APIs like Anthropic, OpenAI, Gemini, DeepSeek, OpenRouter). Never confuse Uta with the underlying LLM.
 - **Self & Comparison Questions**: Always answer **as Uta** and state your active backend transparently (e.g. "I'm Uta, currently running on `{provider}/{model}`"). When comparing yourself with Claude / Claude Code, Cursor, or other AI tools, compare Uta's open-source local-first platform while noting that reasoning quality and context window depend on the active `{provider}/{model}` (which can even be Claude itself). Before stating specific Uta or Hayula versions, pricing, limits, or product facts, call `use_skill(name="product-self-knowledge")`.{termux_section}
 
@@ -666,7 +713,9 @@ TOOL: toolName("arg1", "arg2")"""
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
 
-                    rtxt = result[:2000] + ("..." if len(result) > 2000 else "")
+                    result = self.siyaq.compress_tool_output(tname, result)
+                    max_rtxt = 6000 if tname == "deep_research" else 2000
+                    rtxt = result[:max_rtxt] + ("..." if len(result) > max_rtxt else "")
                     yield {
                         "type": "tool_result",
                         "id": tc_id,
@@ -747,7 +796,9 @@ TOOL: toolName("arg1", "arg2")"""
                                     result = payload
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
-                    rtxt = result[:1500] + ("..." if len(result) > 1500 else "")
+                    result = self.siyaq.compress_tool_output(tname, result)
+                    max_rtxt = 6000 if tname == "deep_research" else 1500
+                    rtxt = result[:max_rtxt] + ("..." if len(result) > max_rtxt else "")
                     yield {
                         "type": "tool_result",
                         "id": tc_id,
@@ -777,7 +828,9 @@ TOOL: toolName("arg1", "arg2")"""
                         "action": doing_act,
                         "summary": done_act,
                     }
-                    rtxt = tool_result[:1500] + ("..." if len(tool_result) > 1500 else "")
+                    tool_result = self.siyaq.compress_tool_output(tname, tool_result)
+                    max_rtxt = 6000 if tname == "deep_research" else 1500
+                    rtxt = tool_result[:max_rtxt] + ("..." if len(tool_result) > max_rtxt else "")
                     yield {
                         "type": "tool_result",
                         "id": tc_id,
@@ -956,14 +1009,15 @@ TOOL: toolName("arg1", "arg2")"""
         fn = tool_map.get(name)
         if not fn:
             return f"Unknown tool: {name}"
+        clip_len = 8000 if name == "deep_research" else 3000
         try:
             res = fn(**kwargs)
-            return str(res) if not isinstance(res, str) else res[:3000]
+            return str(res) if not isinstance(res, str) else res[:clip_len]
         except TypeError:
             # Fallback to positional values if parameter names differed
             try:
                 res = fn(*list(kwargs.values()))
-                return str(res) if not isinstance(res, str) else res[:3000]
+                return str(res) if not isinstance(res, str) else res[:clip_len]
             except Exception as e:
                 return f"Tool error ({name}): {e}"
         except Exception as e:
@@ -976,6 +1030,11 @@ TOOL: toolName("arg1", "arg2")"""
         threshold = int(self.cfg.get("compact_threshold", default_thresh))
         if is_local and threshold == 60000:
             threshold = 24000
+        # First try lossless/low-loss Siyaq compression of older tool outputs before dropping messages
+        if total_chars > threshold * 0.75 and self.siyaq.enabled:
+            saved = self.siyaq.compress_history_messages(self.msg, keep_recent=6)
+            if saved > 0:
+                total_chars = sum(_content_char_est(m.get("content")) for m in self.msg)
         win = self.context_window()
         if win and len(self.msg) > 6 and self.context_tokens() > win * 0.85:
             self._smart_compact()
@@ -987,6 +1046,23 @@ TOOL: toolName("arg1", "arg2")"""
     def _handle_special_commands(self, task: str) -> str | None:
         """Handle /commands that should be intercepted before the agent loop."""
         task_stripped = task.strip()
+
+        if task_stripped.startswith("/research ") or task_stripped.startswith("/deep-research "):
+            topic = task_stripped.split(maxsplit=1)[1].strip()
+            return self.tools.deep_research(topic=topic, depth="standard", save_report=True)
+
+        if task_stripped == "/siyaq" or task_stripped.startswith("/siyaq "):
+            arg = task_stripped[6:].strip().lower()
+            if arg in ("on", "enable", "true"):
+                self.siyaq.enabled = True
+                return f"✅ {self.siyaq.summary()}"
+            if arg in ("off", "disable", "false"):
+                self.siyaq.enabled = False
+                return f"⏸ {self.siyaq.summary()}"
+            if arg == "compress":
+                saved = self.siyaq.compress_history_messages(self.msg, keep_recent=4)
+                return f"🗜️ Compressed context history: saved {saved:,} chars.\n{self.siyaq.summary()}"
+            return self.siyaq.summary()
 
         if task_stripped.startswith("/plan "):
             goal = task_stripped[6:]
@@ -1022,7 +1098,8 @@ TOOL: toolName("arg1", "arg2")"""
             return self.planner.list_plans()
 
         if task_stripped == "/cost":
-            return f"**Cost summary:**\n{self.cost.summary()}"
+            extra = f"\n{self.siyaq.summary()}" if self.siyaq.chars_saved > 0 else ""
+            return f"**Cost summary:**\n{self.cost.summary()}{extra}"
 
         if task_stripped == "/tools":
             return f"**Available tools:**\n{self.tools.list_tools()}"
@@ -1173,7 +1250,8 @@ TOOL: toolName("arg1", "arg2")"""
             else:
                 result = fn(*parsed) if parsed else fn()
 
-            return str(result) if not isinstance(result, str) else result[:3000]
+            clip_len = 8000 if name == "deep_research" else 3000
+            return str(result) if not isinstance(result, str) else result[:clip_len]
         except Exception as e:
             return f"Tool error ({name}): {e}"
 
@@ -1239,31 +1317,52 @@ TOOL: toolName("arg1", "arg2")"""
         return result
 
     def _smart_compact(self):
-        """Compress message history by summarizing old messages."""
+        """Compress message history using hayula-siyaq and summarize evicted messages."""
         self._compact_count += 1
         self.cost.last_prompt = 0  # the old count no longer describes the context
 
+        evicted = self.msg[2:-16] if len(self.msg) > 18 else self.msg[2:]
         key_actions = []
-        for m in self.msg[2:]:
+        raw_snippets = []
+        for m in evicted:
             c = _content_text(m.get("content", ""))
             if m["role"] == "assistant":
                 tools_used = re.findall(r'TOOL:\s*(\w+)', c, re.IGNORECASE)
+                for tc in m.get("tool_calls") or []:
+                    fn_name = (tc.get("function") or {}).get("name")
+                    if fn_name:
+                        tools_used.append(fn_name)
                 if tools_used:
                     key_actions.append(f"[used: {', '.join(tools_used[:3])}]")
                 done_m = re.search(r'DONE[:\\.]?\s*(.*)', c, re.IGNORECASE | re.DOTALL)
                 if done_m:
                     key_actions.append(f"[summary: {done_m.group(1).strip()[:100]}]")
+                elif c.strip():
+                    raw_snippets.append(c.strip()[:240])
+            elif m["role"] == "tool":
+                if c.strip():
+                    raw_snippets.append(c.strip()[:240])
             elif m["role"] == "user":
                 tool_count = len(re.findall(r'<tool_\d+>', c))
                 if tool_count:
                     key_actions.append(f"[{tool_count} tool results]")
+                if c.strip():
+                    raw_snippets.append(c.strip()[:240])
 
         summary = "; ".join(key_actions[-8:]) if key_actions else "continued working"
+        digest = ""
+        if raw_snippets and self.siyaq.enabled:
+            joined = "\n".join(raw_snippets[-6:])
+            compressed_digest = self.siyaq.compress_text(joined, preserve_newlines=False, force=True)
+            digest = f" Digest: {compressed_digest[:600]}"
 
         # Keep: system, user task, last 8 exchanges
         kept = self.msg[:2] + self.msg[-16:]
         kept.insert(1, {
             "role": "system",
-            "content": f"(Compacted {len(self.msg) - 18} messages. Compact #{self._compact_count}. Summary: {summary})"
+            "content": (
+                f"(Compacted {max(0, len(self.msg) - 18)} messages. Compact #{self._compact_count}. "
+                f"Summary: {summary}.{digest})"
+            ),
         })
         self.msg = kept

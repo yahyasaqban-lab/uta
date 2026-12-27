@@ -20,6 +20,8 @@ dependencies = [
 
 [project.optional-dependencies]
 tui = ["textual>=0.58.0"]
+browser = ["playwright>=1.40.0"]
+all = ["textual>=0.58.0", "playwright>=1.40.0"]
 dev = ["pytest>=8.0.0"]
 
 [project.scripts]

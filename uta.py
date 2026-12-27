@@ -409,6 +409,8 @@ def main():
     p.add_argument("--mcp", action="store_true", help="Run as stdio MCP server for external AI agents")
     p.add_argument("--menu", action="store_true", help="Open classic arrow-key launcher menu")
     p.add_argument("--integrate", action="store_true", help="Register Uta MCP tools into ~/hayula-agents/config.yaml")
+    p.add_argument("--research", metavar="TOPIC", help="Run multi-step deep research (plan -> parallel search/fetch -> Siyaq compression -> cited report)")
+    p.add_argument("--no-siyaq", action="store_true", help="Disable hayula-siyaq token compression for this run")
 
     a = p.parse_args()
 
@@ -419,6 +421,25 @@ def main():
     mode = a.mode or os.environ.get("UTA_MODE", "ask")
     if a.quiet or a.interactive:
         mode = "allow"
+
+    if a.research:
+        from core import Agent
+        cfg = Config(cwd)
+        if a.model:
+            cfg.set("model", a.model)
+        if a.provider:
+            cfg.set("provider", a.provider)
+        if a.base_url:
+            cfg.set("base_url", a.base_url)
+        if a.no_siyaq:
+            cfg.set("siyaq_compress", False)
+        ag = Agent(cwd=cwd, mode="allow", cfg=cfg)
+        try:
+            ag.tools.on_output = lambda _n, ln: print(f"  🔎 {ln}", flush=True)
+            print(ag.tools.deep_research(topic=a.research, depth="standard", save_report=True))
+        finally:
+            ag.close()
+        return
 
     if a.mcp:
         from mcp_server import serve_mcp
@@ -447,7 +468,7 @@ def main():
             "args": [str(UTA_DIR / "mcp_server.py"), "--cwd", str(cwd), "--mode", "allow"],
         }
         cfg_file.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-        print(f"✅ Registered Uta MCP server (22 tools) in {cfg_file}")
+        print(f"✅ Registered Uta MCP server (27 tools) in {cfg_file}")
         print("   Now `hayula` can use Uta's tools, and `hayula --provider uta` routes through Uta (:8765/v1)!")
 
     if a.integrate:
@@ -743,6 +764,8 @@ def main():
         cfg.set("base_url", a.base_url)
     if a.api_key:
         cfg.set("api_key", a.api_key)
+    if a.no_siyaq:
+        cfg.set("siyaq_compress", False)
 
     if a.models:
         models = cfg.list_available_models()

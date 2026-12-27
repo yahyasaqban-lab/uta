@@ -42,6 +42,8 @@ DEFAULT_SETTINGS = {
     "plans_dir": ".uta/plans",
     "arabic_fix": "auto",      # auto (enabled on Termux) | on | off
     "arabic_align": True,      # right-align RTL paragraphs in terminal
+    "siyaq_compress": True,    # hayula-siyaq token compression in agent loop
+    "siyaq_min_chars": 600,    # minimum output size before compressing
 }
 
 # Known provider URLs and key env vars
@@ -149,7 +151,8 @@ class Config:
                     gw[k] = {**gw.get(k, {}), **v}
             self.settings["gateways"] = gw
         for flat_k in ("provider", "model", "base_url", "mode", "temperature", "max_turns",
-                       "compact_threshold", "file_history", "mcp_servers"):
+                       "compact_threshold", "file_history", "mcp_servers",
+                       "siyaq_compress", "siyaq_min_chars"):
             if flat_k in data and not isinstance(data[flat_k], dict if flat_k == "model" else ()):
                 self.settings[flat_k] = data[flat_k]
 

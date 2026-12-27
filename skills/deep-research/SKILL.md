@@ -15,8 +15,8 @@ Goal: a report the user can trust: every important claim traced to a source, dis
 
 ## 2. Research
 
-- For more than two sub-questions, use `spawn_agents`: one sub-agent per sub-question. Give each the full context (it can't see this conversation) and ask it to return findings as bullet points, each with the source URL, the source's date, and a note when a claim is uncertain or disputed.
-- Otherwise work through the sub-questions yourself with `web_search` then `browse`. Search in the language of the topic too (Arabic for Arabic-world topics), not only English.
+- Prefer Uta's built-in `deep_research(topic="...", depth="standard", save_report=True)` tool (or `/research <topic>`), which automatically plans sub-questions, searches and fetches primary pages in parallel, compresses evidence with `hayula-siyaq`, and synthesizes a cited report.
+- For manual follow-up verification or JS-heavy sites, use `web_search`, `web_fetch`, and `browser_action` (`navigate` / `snapshot` / `text`). Search in the language of the topic too (Arabic for Arabic-world topics), not only English.
 - Read the actual page before citing it; search snippets are not enough. Prefer primary sources (official sites, papers, filings, statistics offices) over summaries and blogs.
 - When sources disagree, keep both and note which seems more reliable and why.
 
@@ -34,4 +34,4 @@ Rules:
 - Say plainly what you could not find or verify.
 - Keep it as short as the question allows.
 
-For a long report, also save it as a Markdown file in the workspace with `write_file` (e.g. `report-<topic>.md`) and give the user the path.
+For a long report, also save it as a Markdown file in the workspace with `write` (e.g. `report-<topic>.md`) and give the user the path.
