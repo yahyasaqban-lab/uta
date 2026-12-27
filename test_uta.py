@@ -701,6 +701,60 @@ except Exception as e:
     check(False, f"Bundled skill validator checks failed: {e}")
 print()
 
+# 23. MemoryGuard, DeepResearch language-lock/credibility, Rich UI & new skills
+try:
+    from deep_research import (
+        detect_language as _dr_lang,
+        sanitize_public_url as _dr_url,
+        sanitize_report_links as _dr_links,
+        score_credibility as _dr_cred,
+    )
+    from memory import Memory as _Mem
+
+    # MemoryGuard blocks secrets without echoing them and audits legacy notes
+    with _tf2.TemporaryDirectory() as _mws:
+        _mem = _Mem({"memory_dir": str(_P2(_mws) / "mem")})
+        _sk = "sk-1234567890abcdefghijklmnop"
+        _res_blk = _mem.note(f"Save key {_sk}")
+        check(_res_blk.startswith("Not saved:") and _sk not in _res_blk,
+              "MemoryGuard — blocks API keys from ~/.uta/memory/ without echoing value")
+        _res_ok = _mem.note("Prefer Arabic headings for architecture summaries")
+        check(_res_ok.startswith("Saved to "), "MemoryGuard — allows durable non-sensitive notes")
+        _aud = _mem.audit()
+        check(_aud["p0_count"] == 0, "MemoryGuard — audit reports 0 P0 findings on clean memory")
+
+    # DeepResearch language lock, credibility scoring, and URL/path hygiene
+    check(_dr_lang("تحليل أداء النماذج المحلية") == "ar" and _dr_lang("Local LLM benchmarks") == "en",
+          "DeepResearch — detects Arabic vs English topic language")
+    check(_dr_cred("https://arxiv.org/abs/2501.00001") == "5/5" and _dr_cred("https://docs.python.org/3/") == "4/5",
+          "DeepResearch — scores primary/official source credibility (1-5/5)")
+    check(_dr_url("file:///etc/passwd") == "" and _dr_url("https://github.com/yahyasaqban-lab/uta") != "",
+          "DeepResearch — enforces public http(s)-only URL hygiene")
+    check("file:///tmp" not in _dr_links("See [leak](file:///tmp/secret.txt)"),
+          "DeepResearch — strips local filesystem Markdown links from reports")
+    with _tf2.TemporaryDirectory() as _dr_ar_ws:
+        class _ArWeb:
+            def search_structured(self, q, max_results=2):
+                return [{"title": "Official Paper", "url": "https://arxiv.org/abs/2601.12345", "snippet": "Published 2026-12-01 benchmarks"}]
+            def fetch(self, url):
+                return "Published 2026-12-01. Detailed benchmark results."
+        _ar_rep = _DRR(cwd=_P2(_dr_ar_ws), web_tools=_ArWeb(), siyaq=sb, llm_call=None).run(
+            "مقارنة النماذج المحلية", depth="quick", save_report=False, max_sources=2
+        )
+        check("## الملخص" in _ar_rep and "| المصدر | الموثوقية | آخر تحديث |" in _ar_rep and "5/5" in _ar_rep and "2026-12-01" in _ar_rep,
+              "DeepResearch — Arabic request keeps Arabic headings + Source Notes credibility table even with English sources")
+
+    # New skills, Mermaid grammar reference, and Rich UI renderer asset
+    for _sname in ("sanitize-knowledge", "create-skill-from-knowledge", "rich-ui"):
+        check((_P2(uta_dir) / "skills" / _sname / "SKILL.md").is_file(), f"Skills — {_sname}/SKILL.md present")
+    check((_P2(uta_dir) / "skills" / "diagrams" / "references" / "mermaid-grammar.md").is_file(),
+          "Skills — diagrams/references/mermaid-grammar.md bundled")
+    check((_P2(uta_dir) / "ui" / "rich-ui.js").is_file() and "/rich-ui.js" in (_P2(uta_dir) / "ui" / "index.html").read_text(encoding="utf-8"),
+          "UI — rich-ui.js bundled and wired into uta/ui/index.html")
+except Exception as e:
+    check(False, f"MemoryGuard / DeepResearch / Rich UI checks failed: {e}")
+print()
+
 # ── Summary ──
 print("=" * 50)
 if errors == 0:

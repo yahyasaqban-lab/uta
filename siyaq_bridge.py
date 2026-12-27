@@ -91,6 +91,73 @@ def _load_siyaq_classes(cwd: Path | None = None) -> tuple[Any, Any, str]:
     return None, None, "builtin-fallback"
 
 
+class _FallbackMemoryGuard:
+    """Minimal standalone privacy gate used only when hayula-siyaq/guard.py is absent."""
+
+    _PATS = [
+        ("private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+        ("api_key", re.compile(r"\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,})\b")),
+        ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+        ("credential_assignment", re.compile(r"(?:\b(?:password|passwd|api_?key|secret_?key|access_?token)\s*[:=]\s*|(?:كلمة\s*المرور|الرقم\s*السري)\s*[:=]?\s*)[^\s'\",;]{4,}", re.IGNORECASE)),
+        ("iban", re.compile(r"\b[A-Z]{2}\d{2}(?:[\s-]?[A-Z0-9]){11,30}\b")),
+    ]
+
+    def check(self, text: str) -> dict[str, Any]:
+        cats = [c for c, p in self._PATS if text and p.search(text)]
+        if cats:
+            return {"allowed": False, "blocked": True, "categories": cats, "severity": "P0", "reason": "Blocked by MemoryGuard: " + ", ".join(cats)}
+        return {"allowed": True, "blocked": False, "categories": [], "severity": "ok", "reason": ""}
+
+    def redact(self, text: str) -> str:
+        out = text or ""
+        for c, p in self._PATS:
+            out = p.sub(f"[REDACTED:{c}]", out)
+        return out
+
+    def audit_entries(self, entries: list[dict[str, Any]], *, dup_threshold: float = 0.85) -> dict[str, Any]:
+        p0, p1, p2 = [], [], []
+        seen: set[str] = set()
+        for item in entries:
+            eid = item.get("id", "?")
+            txt = str(item.get("text", item.get("content", "")) or "").strip()
+            v = self.check(txt)
+            if v["blocked"]:
+                p0.append({"id": eid, "severity": "P0", "issue": "sensitive_data", "categories": v["categories"], "action": "delete_or_redact"})
+            elif not txt:
+                p1.append({"id": eid, "severity": "P1", "issue": "empty_entry", "action": "delete"})
+            elif txt.lower() in seen:
+                p1.append({"id": eid, "severity": "P1", "issue": "near_duplicate", "action": "merge_or_remove"})
+            else:
+                seen.add(txt.lower())
+                if len(txt) < 12:
+                    p2.append({"id": eid, "severity": "P2", "issue": "low_reuse_or_transient", "preview": txt[:60], "action": "review_or_prune"})
+        return {"total": len(entries), "p0_count": len(p0), "p1_count": len(p1), "p2_count": len(p2), "healthy": not p0 and not p1, "findings": {"P0": p0, "P1": p1, "P2": p2}}
+
+
+def load_memory_guard(cwd: Path | None = None):
+    """Load hayula-siyaq's MemoryGuard (or safe built-in fallback)."""
+    try:
+        mod = importlib.import_module("siyaq")
+        if hasattr(mod, "MemoryGuard"):
+            return mod.MemoryGuard()
+    except Exception:
+        pass
+    for d in _candidate_siyaq_dirs(cwd):
+        gp = d / "guard.py"
+        if gp.is_file():
+            try:
+                spec = importlib.util.spec_from_file_location("_hayula_siyaq_guard", str(gp))
+                if spec and spec.loader:
+                    gmod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(gmod)
+                    cls = getattr(gmod, "MemoryGuard", None)
+                    if cls is not None:
+                        return cls()
+            except Exception:
+                continue
+    return _FallbackMemoryGuard()
+
+
 class _FallbackCompress:
     """Minimal fallback compressor used only when hayula-siyaq is absent."""
 

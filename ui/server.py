@@ -255,8 +255,17 @@ async def index():
     ui_dir = Path(__file__).resolve().parent
     html_file = ui_dir / "index.html"
     if html_file.exists():
-        return HTMLResponse(html_file.read_text())
+        return HTMLResponse(html_file.read_text(encoding="utf-8"))
     return HTMLResponse("<h1>Uta Dashboard</h1><p>index.html not found</p>")
+
+
+@app.get("/rich-ui.js")
+async def rich_ui_js():
+    from fastapi.responses import Response
+    js_file = Path(__file__).resolve().parent / "rich-ui.js"
+    if js_file.exists():
+        return Response(js_file.read_text(encoding="utf-8"), media_type="text/javascript; charset=utf-8")
+    return Response("// rich-ui.js missing", status_code=404, media_type="text/javascript")
 
 
 def run(host=None, port=9090):
