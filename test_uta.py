@@ -664,6 +664,43 @@ except Exception as e:
     check(False, f"Playwright / Siyaq / DeepResearch checks failed: {e}")
 print()
 
+# 22. Bundled PDF & PPTX skill validation scripts
+try:
+    import subprocess as _sp2
+    import zipfile as _zf2
+    with _tf2.TemporaryDirectory() as _doc_ws:
+        _dw = _P2(_doc_ws)
+        _pdf_v = _P2(uta_dir) / "skills" / "pdf" / "scripts" / "validate.py"
+        _pptx_v = _P2(uta_dir) / "skills" / "pptx" / "scripts" / "validate.py"
+        check(_pdf_v.is_file() and _pptx_v.is_file(),
+              "Skills — pdf/scripts/validate.py and pptx/scripts/validate.py bundled")
+        _gpdf = _dw / "ok.pdf"
+        _gpdf.write_bytes(
+            b"%PDF-1.4\n"
+            b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+            b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n"
+            b"xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n"
+            b"trailer << /Size 4 /Root 1 0 R >>\nstartxref\n190\n%%EOF\n"
+        )
+        _pr = _sp2.run([sys.executable, str(_pdf_v), "--json", str(_gpdf)], capture_output=True, text=True)
+        _pd = json.loads(_pr.stdout)
+        check(_pr.returncode == 0 and _pd["valid"] and _pd["pages"] == 1,
+              "Skills — pdf/scripts/validate.py validates PDF structure")
+        _gpptx = _dw / "ok.pptx"
+        with _zf2.ZipFile(_gpptx, "w") as _z:
+            _z.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+            _z.writestr("ppt/presentation.xml", '<?xml version="1.0"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>')
+            _z.writestr("ppt/_rels/presentation.xml.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>')
+            _z.writestr("ppt/slides/slide1.xml", '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Uta Slide</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+        _ppr = _sp2.run([sys.executable, str(_pptx_v), "--json", str(_gpptx)], capture_output=True, text=True)
+        _ppd = json.loads(_ppr.stdout)
+        check(_ppr.returncode == 0 and _ppd["valid"] and _ppd["slides"] == 1 and _ppd["dimensions_in"] == [13.333, 7.5],
+              "Skills — pptx/scripts/validate.py validates OOXML slides & dimensions")
+except Exception as e:
+    check(False, f"Bundled skill validator checks failed: {e}")
+print()
+
 # ── Summary ──
 print("=" * 50)
 if errors == 0:
