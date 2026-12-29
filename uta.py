@@ -740,6 +740,22 @@ def main():
             result = orch.pipeline(tasks)
         elif mode == "fan_out":
             result = orch.fan_out(tasks, max_workers=spec.get("workers", 3))
+        elif mode == "judge":
+            result = orch.judge(
+                spec.get("task", spec.get("plan", "")),
+                spec.get("summary", ""),
+                judge_provider=spec.get("judge_provider"),
+                judge_model=spec.get("judge_model"),
+                judge_base_url=spec.get("judge_base_url"),
+            )
+        elif mode == "build_and_judge":
+            result = orch.build_and_judge(
+                spec.get("task", spec.get("plan", "")),
+                judge_provider=spec.get("judge_provider"),
+                judge_model=spec.get("judge_model"),
+                judge_base_url=spec.get("judge_base_url"),
+                rounds=int(spec.get("rounds", 1)),
+            )
         else:
             print(f"Unknown mode: {mode}")
             return
