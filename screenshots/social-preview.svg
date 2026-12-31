@@ -1,54 +1,128 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#0a0a1a"/>
-      <stop offset="100%" style="stop-color:#1a0a2e"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" style="stop-color:#00d4ff"/>
-      <stop offset="100%" style="stop-color:#7b2ff7"/>
-    </linearGradient>
-  </defs>
-  <!-- Background -->
-  <rect width="1280" height="640" fill="url(#bg)"/>
-  <!-- Grid lines -->
-  <g stroke="#ffffff08" stroke-width="1">
-    <line x1="0" y1="160" x2="1280" y2="160"/>
-    <line x1="0" y1="320" x2="1280" y2="320"/>
-    <line x1="0" y1="480" x2="1280" y2="480"/>
-    <line x1="320" y1="0" x2="320" y2="640"/>
-    <line x1="640" y1="0" x2="640" y2="640"/>
-    <line x1="960" y1="0" x2="960" y2="640"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Uta — Hayula AI Lab">
+  <rect width="1280" height="640" fill="#111827"/>
+  <!-- Primary Logo (u = 9, at 72, 96) -->
+  <g shape-rendering="crispEdges">
+    <rect x="72" y="96" width="18" height="9" fill="#EF4444"/>
+    <rect x="162" y="96" width="18" height="9" fill="#F97316"/>
+    <rect x="72" y="105" width="9" height="9" fill="#EF4444"/>
+    <rect x="81" y="105" width="9" height="9" fill="#F97316"/>
+    <rect x="90" y="105" width="18" height="9" fill="#EF4444"/>
+    <rect x="144" y="105" width="18" height="9" fill="#F97316"/>
+    <rect x="162" y="105" width="9" height="9" fill="#FACC15"/>
+    <rect x="171" y="105" width="9" height="9" fill="#F97316"/>
+    <rect x="72" y="114" width="9" height="9" fill="#EF4444"/>
+    <rect x="81" y="114" width="9" height="9" fill="#F97316"/>
+    <rect x="90" y="114" width="18" height="9" fill="#EF4444"/>
+    <rect x="144" y="114" width="18" height="9" fill="#F97316"/>
+    <rect x="162" y="114" width="9" height="9" fill="#FACC15"/>
+    <rect x="171" y="114" width="9" height="9" fill="#F97316"/>
+    <rect x="90" y="123" width="9" height="9" fill="#F97316"/>
+    <rect x="99" y="123" width="9" height="9" fill="#EF4444"/>
+    <rect x="144" y="123" width="9" height="9" fill="#F97316"/>
+    <rect x="153" y="123" width="9" height="9" fill="#FACC15"/>
+    <rect x="90" y="132" width="9" height="9" fill="#EF4444"/>
+    <rect x="99" y="132" width="9" height="9" fill="#F97316"/>
+    <rect x="144" y="132" width="9" height="9" fill="#FACC15"/>
+    <rect x="153" y="132" width="9" height="9" fill="#F97316"/>
+    <rect x="90" y="141" width="18" height="9" fill="#EF4444"/>
+    <rect x="108" y="141" width="27" height="9" fill="#F97316"/>
+    <rect x="135" y="141" width="18" height="9" fill="#FACC15"/>
+    <rect x="153" y="141" width="9" height="9" fill="#F97316"/>
+    <rect x="90" y="150" width="27" height="9" fill="#EF4444"/>
+    <rect x="117" y="150" width="27" height="9" fill="#F97316"/>
+    <rect x="144" y="150" width="18" height="9" fill="#FACC15"/>
+    <rect x="90" y="159" width="9" height="9" fill="#EF4444"/>
+    <rect x="99" y="159" width="9" height="9" fill="#F97316"/>
+    <rect x="144" y="159" width="9" height="9" fill="#F97316"/>
+    <rect x="153" y="159" width="9" height="9" fill="#FACC15"/>
+    <rect x="90" y="168" width="9" height="9" fill="#F97316"/>
+    <rect x="99" y="168" width="9" height="9" fill="#EF4444"/>
+    <rect x="144" y="168" width="9" height="9" fill="#F97316"/>
+    <rect x="153" y="168" width="9" height="9" fill="#FACC15"/>
+    <rect x="72" y="177" width="9" height="9" fill="#EF4444"/>
+    <rect x="81" y="177" width="9" height="9" fill="#F97316"/>
+    <rect x="90" y="177" width="18" height="9" fill="#EF4444"/>
+    <rect x="144" y="177" width="18" height="9" fill="#F97316"/>
+    <rect x="162" y="177" width="9" height="9" fill="#FACC15"/>
+    <rect x="171" y="177" width="9" height="9" fill="#F97316"/>
+    <rect x="72" y="186" width="9" height="9" fill="#EF4444"/>
+    <rect x="81" y="186" width="9" height="9" fill="#F97316"/>
+    <rect x="90" y="186" width="18" height="9" fill="#EF4444"/>
+    <rect x="144" y="186" width="18" height="9" fill="#F97316"/>
+    <rect x="162" y="186" width="9" height="9" fill="#FACC15"/>
+    <rect x="171" y="186" width="9" height="9" fill="#F97316"/>
+    <rect x="72" y="195" width="18" height="9" fill="#EF4444"/>
+    <rect x="162" y="195" width="18" height="9" fill="#F97316"/>
   </g>
-  <!-- Dragon shape made of code brackets -->
-  <g transform="translate(640,320)" fill="none" stroke="#00d4ff" stroke-width="3" opacity="0.3">
-    <path d="M-120,-80 L-80,-120 L-40,-80 L0,-100 L40,-60 L80,-80 L120,-40 L80,0 L100,40 L60,60 L40,100 L0,80 L-40,100 L-60,60 L-100,40 L-80,0 L-120,-40 Z"/>
-    <path d="M-40,-80 L-20,-40 L0,-60 L20,-40 L40,-80"/>
+  <text x="198" y="158" fill="#FAF8F4" font-family="Roboto, system-ui, sans-serif" font-weight="700" font-size="67px">HAYULA</text>
+  <text x="198" y="194" fill="#FAF8F4" font-family="Roboto, system-ui, sans-serif" font-weight="400" font-size="33.5px">AI LAB</text>
+  <!-- Headline & Descriptor (Page 14-15 2:1 layout) -->
+  <text x="72" y="346" fill="#FAF8F4" font-family="Roboto, system-ui, sans-serif" font-weight="700" font-size="68px" letter-spacing="-1">Uta</text>
+  <text x="72" y="400" fill="#FAF8F4" font-family="Roboto, system-ui, sans-serif" font-weight="400" font-size="28px">Sovereign, local-first AI coding agent</text>
+  <text x="72" y="446" fill="#FACC15" font-family="Roboto Mono, ui-monospace, monospace" font-weight="400" font-size="20px">CLI · TUI · Web IDE · Desktop · MCP · A2A</text>
+  <!-- Tabooq Badger (16x14, block = 28, at 736, 120) -->
+  <g shape-rendering="crispEdges">
+    <rect x="792" y="120" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="1044" y="120" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="792" y="148" width="28" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="148" width="56" height="28" fill="#EF4444"/>
+    <rect x="876" y="148" width="168" height="28" fill="#FAF8F4"/>
+    <rect x="1044" y="148" width="56" height="28" fill="#FACC15"/>
+    <rect x="1100" y="148" width="28" height="28" fill="#FAF8F4"/>
+    <rect x="764" y="176" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="176" width="56" height="28" fill="#EF4444"/>
+    <rect x="876" y="176" width="168" height="28" fill="#FAF8F4"/>
+    <rect x="1044" y="176" width="56" height="28" fill="#FACC15"/>
+    <rect x="1100" y="176" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="764" y="204" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="204" width="56" height="28" fill="#EF4444"/>
+    <rect x="876" y="204" width="168" height="28" fill="#FAF8F4"/>
+    <rect x="1044" y="204" width="56" height="28" fill="#FACC15"/>
+    <rect x="1100" y="204" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="736" y="232" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="232" width="28" height="28" fill="#EF4444"/>
+    <rect x="876" y="232" width="168" height="28" fill="#FAF8F4"/>
+    <rect x="1072" y="232" width="28" height="28" fill="#FACC15"/>
+    <rect x="1100" y="232" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="736" y="260" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="260" width="28" height="28" fill="#EF4444"/>
+    <rect x="876" y="260" width="168" height="28" fill="#F97316"/>
+    <rect x="1072" y="260" width="28" height="28" fill="#FACC15"/>
+    <rect x="1100" y="260" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="736" y="288" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="288" width="56" height="28" fill="#EF4444"/>
+    <rect x="876" y="288" width="168" height="28" fill="#F97316"/>
+    <rect x="1044" y="288" width="56" height="28" fill="#FACC15"/>
+    <rect x="1100" y="288" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="764" y="316" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="316" width="56" height="28" fill="#EF4444"/>
+    <rect x="876" y="316" width="168" height="28" fill="#FAF8F4"/>
+    <rect x="1044" y="316" width="56" height="28" fill="#FACC15"/>
+    <rect x="1100" y="316" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="792" y="344" width="28" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="344" width="56" height="28" fill="#EF4444"/>
+    <rect x="876" y="344" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="988" y="344" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="1044" y="344" width="56" height="28" fill="#FACC15"/>
+    <rect x="1100" y="344" width="28" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="372" width="56" height="28" fill="#EF4444"/>
+    <rect x="876" y="372" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="988" y="372" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="1044" y="372" width="56" height="28" fill="#FACC15"/>
+    <rect x="848" y="400" width="224" height="28" fill="#FAF8F4"/>
+    <rect x="820" y="428" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="904" y="428" width="112" height="28" fill="#F97316"/>
+    <rect x="1016" y="428" width="84" height="28" fill="#FAF8F4"/>
+    <rect x="792" y="456" width="392" height="28" fill="#FAF8F4"/>
+    <rect x="792" y="484" width="56" height="28" fill="#FAF8F4"/>
+    <rect x="876" y="484" width="168" height="28" fill="#FAF8F4"/>
+    <rect x="1072" y="484" width="56" height="28" fill="#FAF8F4"/>
   </g>
-  <!-- Title -->
-  <text x="640" y="240" font-family="system-ui, -apple-system, sans-serif" font-size="72" font-weight="900" fill="url(#accent)" text-anchor="middle" letter-spacing="4">UTA</text>
-  <text x="640" y="300" font-family="system-ui, -apple-system, sans-serif" font-size="28" fill="#8888aa" text-anchor="middle" letter-spacing="2">AI Coding Agent Platform</text>
-  <!-- Features -->
-  <g transform="translate(0, 420)" font-family="monospace" font-size="16" fill="#667" text-anchor="middle">
-    <text x="213">CLI</text>
-    <text x="426">TUI</text>
-    <text x="640">Web</text>
-    <text x="853">Desktop</text>
-    <text x="1066">Daemon</text>
-  </g>
-  <g transform="translate(0, 445)">
-    <circle cx="213" cy="0" r="15" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
-    <circle cx="426" cy="0" r="15" fill="none" stroke="#7b2ff7" stroke-width="1.5"/>
-    <circle cx="640" cy="0" r="15" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
-    <circle cx="853" cy="0" r="15" fill="none" stroke="#7b2ff7" stroke-width="1.5"/>
-    <circle cx="1066" cy="0" r="15" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
-  </g>
-  <!-- Bottom tag -->
-  <text x="640" y="560" font-family="system-ui, sans-serif" font-size="16" fill="#445" text-anchor="middle">github.com/HayulaLab/uta</text>
-  <!-- Code rain effect -->
-  <g font-family="monospace" font-size="10" fill="#00d4ff" opacity="0.15">
-    <text x="50" y="200">def</text><text x="100" y="400">class</text><text x="200" y="150">import</text>
-    <text x="400" y="500">async</text><text x="500" y="250">main</text><text x="750" y="350">git</text>
-    <text x="900" y="180">rust</text><text x="1050" y="450">type</text><text x="1150" y="300">fn</text>
+  <!-- Four-part bottom bar (5% of 640 = 32 px) -->
+  <g shape-rendering="crispEdges">
+    <rect x="0" y="608" width="320" height="32" fill="#EF4444"/>
+    <rect x="320" y="608" width="320" height="32" fill="#F97316"/>
+    <rect x="640" y="608" width="320" height="32" fill="#F59E0B"/>
+    <rect x="960" y="608" width="320" height="32" fill="#FACC15"/>
   </g>
 </svg>

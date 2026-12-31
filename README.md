@@ -1,27 +1,30 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="screenshots/social-preview.svg">
-    <img alt="Uta" src="screenshots/social-preview.svg" width="60%">
-  </picture>
+  <img alt="Uta — Hayula AI Lab" src="screenshots/social-preview.svg" width="100%">
 </p>
 
-<h1 align="center">Uta v7 — AI Coding Agent Platform 🐉</h1>
+<h1 align="center">Uta v7 — AI Coding Agent Platform</h1>
 
 <p align="center">
-  <a href="https://github.com/HayulaLab/uta/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <a href="https://github.com/HayulaLab/uta/actions/workflows/ci.yml"><img src="https://github.com/HayulaLab/uta/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://hayula.xyz"><img src="https://img.shields.io/badge/🏛️%20HayulaLab-hayula.xyz-7b2ff7" alt="HayulaLab"></a>
-  <img src="https://img.shields.io/badge/python-3.9+-blue" alt="Python">
-  <img src="https://img.shields.io/badge/rust-1.95+-orange" alt="Rust">
+  <strong>Matter takes form.</strong> · <strong>المادة تأخذ شكلها</strong> — <em>Sovereign, local-first AI</em>
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/yahyasaqban-lab/uta/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-FACC15.svg" alt="MIT License"></a>
+  <a href="https://github.com/yahyasaqban-lab/uta/actions/workflows/ci.yml"><img src="https://github.com/yahyasaqban-lab/uta/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://hayula.xyz"><img src="https://img.shields.io/badge/Hayula_AI_Lab-hayula.xyz-F97316" alt="Hayula AI Lab"></a>
+  <img src="https://img.shields.io/badge/python-3.9+-111827" alt="Python">
+  <img src="https://img.shields.io/badge/rust-1.95+-EF4444" alt="Rust">
+</p>
 
-**Uta** is a self-hosted AI coding agent platform with **6 surfaces**: Terminal, Chat, TUI, Web GUI, CLI, and daemon. Give it a task — it reads your code, writes files, runs commands, connects to MCP servers, searches the web, and gets things done.
+<p align="center">
+  <img src="docs/brand/four-part-bar.svg" alt="" width="100%" height="6">
+</p>
 
-Like Claude Code × Cursor, but: **zero subscription, no vendor lock-in, runs on your own API keys, with multiple interfaces.**
+**Uta** is a self-hosted AI coding agent platform by **Hayula AI Lab** with **6 surfaces**: Terminal, Chat, TUI, Web GUI, CLI, and daemon. Give it a task — it reads your code, writes files, runs commands, connects to MCP servers, searches the web, and gets things done.
 
-Built with ❤️ by [HayulaLab](https://hayula.xyz) — open-source AI lab.
+Runs locally on your own hardware and API keys with zero subscription and no vendor lock-in.
+
+Built by [Hayula AI Lab](https://hayula.xyz) — sovereign, local-first, open-source AI.
 
 ---
 

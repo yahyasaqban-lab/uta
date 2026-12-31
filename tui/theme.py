@@ -1,28 +1,29 @@
 """
 Uta v6 — Design System & Theme Tokens
-Cursor/Kiro-inspired professional dark theme.
+Hayula AI Lab Brand Book theme (Deep Charcoal, Warm Cream, and Heat).
 """
 
-# ── Core Palette (Catppuccin Mocha × Cursor hybrid) ──
-BASE = "#1e1e2e"       # Deep dark background
-SURFACE = "#181825"     # Slightly lighter surface
-OVERLAY = "#313244"     # Panels, sidebars
-MANTLE = "#11111b"      # Activity bar, deepest elements
-CRUST = "#14141e"       # Borders, dividers
+# ── Core Palette (Hayula AI Lab Brand Book — no blue, purple, or cyan) ──
+BASE = "#111827"         # Deep Charcoal primary background
+SURFACE = "#161F30"      # Elevated charcoal surface
+OVERLAY = "#1E293B"      # Panels, sidebars, hover states
+MANTLE = "#0B101B"       # Activity bar, deepest elements
+CRUST = "#0E1422"        # Borders, dividers
 
-TEXT = "#cdd6f4"        # Primary text
-SUB_TEXT = "#a6adc8"    # Secondary text
-OVERLAY_TEXT = "#6c7086" # Muted text
+TEXT = "#FAF8F4"         # Warm Cream primary text
+SUB_TEXT = "#D6D3CD"     # Secondary warm neutral text
+OVERLAY_TEXT = "#9CA3AF" # Muted neutral text
 
-BLUE = "#89b4fa"        # Primary accent (files, active)
-TEAL = "#94e2d5"        # Secondary accent
-GREEN = "#a6e3a1"       # Success, additions
-YELLOW = "#f9e2af"      # Warnings, search matches
-ORANGE = "#fab387"      # Warnings
-RED = "#f38ba8"         # Errors, deletions
-PINK = "#f5c2e7"        # Rare accent
-PURPLE = "#cba6f7"      # Special elements
-PEACH = "#f5a97f"       # Highlights
+# Exported accent constants preserved for compatibility, mapped strictly to Hayula heat palette
+BLUE = "#F97316"         # Primary highlight -> Vibrant Orange
+TEAL = "#FACC15"         # Secondary highlight -> Golden Amber
+GREEN = "#FACC15"        # Positive / terminal prompt -> Golden Amber
+YELLOW = "#FACC15"       # Focus / warnings -> Golden Amber
+ORANGE = "#F97316"       # Vibrant Orange
+RED = "#EF4444"          # Fiery Red (errors, deletions)
+PINK = "#EF4444"         # Mapped to Fiery Red
+PURPLE = "#F59E0B"       # Mapped to Mid Amber
+PEACH = "#F97316"        # Highlights -> Vibrant Orange
 
 # ── Semantic Tokens ──
 BG_ACTIVITY_BAR = CRUST
@@ -33,12 +34,12 @@ BG_STATUS_BAR = MANTLE
 BG_TAB_ACTIVE = OVERLAY
 BG_TAB_INACTIVE = SURFACE
 
-BORDER = "#45475a"
-BORDER_ACTIVE = BLUE
-BORDER_FOCUS = BLUE
+BORDER = "#2B3548"
+BORDER_ACTIVE = ORANGE
+BORDER_FOCUS = YELLOW
 
 BTN_HOVER = OVERLAY
-BTN_ACTIVE = "#45475a"
+BTN_ACTIVE = "#2B3548"
 
 # ── Textual CSS theme (injected as CSS vars) ──
 THEME_CSS = f"""
@@ -194,7 +195,7 @@ TextArea > .text-area--cursor {{
 }}
 
 TextArea > .text-area--selection {{
-    background: rgba(137, 180, 250, 0.3);
+    background: rgba(249, 115, 22, 0.28);
 }}
 
 /* ── Chat Pane ── */

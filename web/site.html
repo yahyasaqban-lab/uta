@@ -10,73 +10,101 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://uta.hayula.xyz">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;700&family=Roboto+Mono:wght@400&family=Roboto:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#09090b;--surface:#111115;--surface2:#18181b;--border:#27272a;--text:#e4e4ed;--text2:#71717a;--accent:#a78bfa;--accent2:#c4b5fd;--green:#44ff88;--amber:#fbbf24;--blue:#60a5fa}
+:root{
+  --hayula-charcoal:#111827;--hayula-cream:#FAF8F4;--hayula-red:#EF4444;
+  --hayula-orange:#F97316;--hayula-amber:#FACC15;--hayula-mid-amber:#F59E0B;
+  --bg:#111827;--surface:#161F30;--surface2:#1E293B;--border:#2B3548;
+  --text:#FAF8F4;--text2:#9CA3AF;--accent:#F97316;--accent2:#FACC15;
+  --green:#FACC15;--amber:#FACC15;--blue:#F97316;
+}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);line-height:1.6;overflow-x:hidden}
-.nav{display:flex;align-items:center;gap:24px;padding:12px 24px;background:rgba(9,9,11,.8);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100}
-.nav .logo{font-weight:700;font-size:1.1em;display:flex;align-items:center;gap:6px;color:var(--accent)}
+body{font-family:'Roboto',system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.5;overflow-x:hidden}
+.hayula-bar{display:grid;grid-template-columns:repeat(4,1fr);height:5px;width:100%}
+.hayula-bar span:nth-child(1){background:var(--hayula-red)}
+.hayula-bar span:nth-child(2){background:var(--hayula-orange)}
+.hayula-bar span:nth-child(3){background:var(--hayula-mid-amber)}
+.hayula-bar span:nth-child(4){background:var(--hayula-amber)}
+.nav{display:flex;align-items:center;gap:24px;padding:12px 24px;background:rgba(17,24,39,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100}
+.nav .logo{font-weight:700;font-size:1.1em;display:flex;align-items:center;gap:10px;color:var(--text)}
 .nav .links{display:flex;gap:16px}
 .nav .links a{color:var(--text2);text-decoration:none;font-size:0.88em;transition:color .15s}
 .nav .links a:hover{color:var(--text)}
 .nav .right{margin-left:auto;display:flex;align-items:center;gap:12px}
-.nav .status{color:var(--green);font-size:0.8em;display:flex;align-items:center;gap:4px}
+.nav .status{color:var(--hayula-amber);font-size:0.8em;display:flex;align-items:center;gap:4px}
 .container{max-width:960px;margin:0 auto;padding:40px 20px}
-h1{font-size:clamp(2.2em,5vw,3.8em);font-weight:800;letter-spacing:-0.03em;margin-bottom:16px;line-height:1.1}
-h1 .grad{background:linear-gradient(135deg,var(--accent),var(--blue));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.subtitle{color:var(--text2);font-size:1.15em;margin-bottom:40px;max-width:650px}
-.tagline{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;margin:32px 0;text-align:center;font-size:1.1em}
-.tagline code{background:var(--surface2);padding:2px 8px;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:0.85em;color:var(--accent2)}
+h1{font-size:clamp(2.2em,5vw,3.6em);font-weight:700;letter-spacing:-0.015em;margin-bottom:16px;line-height:1.1}
+h1 .grad{color:var(--hayula-orange)}
+.subtitle{color:var(--text2);font-size:1.12em;margin-bottom:40px;max-width:650px}
+.tagline{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;margin:32px 0;text-align:center;font-size:1.05em}
+.tagline code{background:var(--surface2);padding:2px 8px;border-radius:4px;font-family:'Roboto Mono',monospace;font-size:0.85em;color:var(--hayula-amber)}
 .btn-group{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:40px}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 28px;border-radius:8px;font-weight:600;font-size:0.95em;text-decoration:none;transition:all .2s;cursor:pointer}
-.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
-.btn-primary:hover{opacity:.9;transform:translateY(-1px)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 28px;border-radius:8px;font-weight:700;font-size:0.95em;text-decoration:none;transition:all .15s;cursor:pointer}
+.btn-primary{background:var(--hayula-orange);color:var(--hayula-charcoal)}
+.btn-primary:hover{background:var(--hayula-amber);transform:translateY(-1px)}
 .btn-outline{background:transparent;border:1px solid var(--border);color:var(--text)}
-.btn-outline:hover{border-color:var(--accent);color:var(--accent2)}
+.btn-outline:hover{border-color:var(--hayula-amber);color:var(--hayula-amber)}
 .features{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin:48px 0}
 .feature{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;transition:border-color .2s}
-.feature:hover{border-color:var(--accent)}
+.feature:hover{border-color:var(--hayula-orange)}
 .feature .icon{font-size:1.6em;margin-bottom:8px}
 .feature h3{font-size:1.05em;margin-bottom:6px}
 .feature p{color:var(--text2);font-size:0.88em}
 .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin:40px 0}
 .stat{text-align:center;padding:20px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
-.stat .num{font-size:2.2em;font-weight:800;background:linear-gradient(135deg,var(--accent),var(--blue));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.stat .num{font-size:2.2em;font-weight:700;color:var(--hayula-orange)}
 .stat .label{color:var(--text2);font-size:0.75em;margin-top:4px}
 .section{margin:48px 0}
 .section h2{font-size:1.4em;font-weight:700;margin-bottom:16px;display:flex;align-items:center;gap:8px}
 .section p{color:var(--text2);font-size:0.95em;margin-bottom:12px}
-.code-block{background:#0a0a12;border:1px solid var(--border);border-radius:8px;padding:16px;font-family:'JetBrains Mono',monospace;font-size:0.82em;overflow-x:auto;margin:16px 0;color:#c9d1d9;line-height:1.5}
-.code-block .cm{color:#8b949e}
-.code-block .fn{color:#58a6ff}
-.code-block .kw{color:#ff7b72}
-.code-block .str{color:#a5d6ff}
-.code-block .op{color:#79c0ff}
+.code-block{background:#0B101B;border:1px solid var(--border);border-radius:8px;padding:16px;font-family:'Roboto Mono',monospace;font-size:0.82em;overflow-x:auto;margin:16px 0;color:var(--hayula-cream);line-height:1.55}
+.code-block .cm{color:#9CA3AF}
+.code-block .fn{color:#FACC15}
+.code-block .kw{color:#EF4444}
+.code-block .str{color:#F97316}
+.code-block .op{color:#F59E0B}
 .cmd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin:24px 0}
-.cmd{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-family:'JetBrains Mono',monospace;font-size:0.8em}
-.cmd .desc{font-family:'Inter',sans-serif;font-size:0.9em;color:var(--text2);margin-top:2px}
+.cmd{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-family:'Roboto Mono',monospace;font-size:0.8em}
+.cmd .desc{font-family:'Roboto',sans-serif;font-size:0.9em;color:var(--text2);margin-top:2px}
 .modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin:24px 0}
 .mode{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;text-align:center}
 .mode .icon{font-size:2em}
 .mode h3{font-size:0.95em;margin:8px 0 4px}
 .mode p{color:var(--text2);font-size:0.82em}
-.arch{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;margin:24px 0;font-family:'JetBrains Mono',monospace;font-size:0.82em;line-height:1.6;color:var(--text2)}
+.arch{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;margin:24px 0;font-family:'Roboto Mono',monospace;font-size:0.82em;line-height:1.6;color:var(--text2)}
 .arch strong{color:var(--text)}
-.arch-highlight{color:var(--accent2)}
+.arch-highlight{color:var(--hayula-amber)}
 .cta{text-align:center;padding:60px 0;border-top:1px solid var(--border);margin-top:60px}
 .cta h2{font-size:1.8em;margin-bottom:12px}
 .cta p{color:var(--text2);margin-bottom:24px}
 footer{text-align:center;color:var(--text2);font-size:0.85em;padding:24px;border-top:1px solid var(--border)}
-footer a{color:var(--text2)}
+footer a{color:var(--hayula-amber)}
 @media(max-width:600px){.features{grid-template-columns:1fr}.cmd-grid{grid-template-columns:1fr}.modes{grid-template-columns:1fr 1fr}.nav .links{display:none}}
 </style>
 </head>
 <body>
+<div class="hayula-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
 
 <div class="nav">
-  <div class="logo">✦ Uta</div>
+  <div class="logo">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="24" height="24" shape-rendering="crispEdges" aria-hidden="true">
+      <rect x="0" y="0" width="2" height="1" fill="#EF4444"/><rect x="10" y="0" width="2" height="1" fill="#F97316"/>
+      <rect x="0" y="1" width="1" height="1" fill="#EF4444"/><rect x="1" y="1" width="1" height="1" fill="#F97316"/><rect x="2" y="1" width="2" height="1" fill="#EF4444"/><rect x="8" y="1" width="2" height="1" fill="#F97316"/><rect x="10" y="1" width="1" height="1" fill="#FACC15"/><rect x="11" y="1" width="1" height="1" fill="#F97316"/>
+      <rect x="0" y="2" width="1" height="1" fill="#EF4444"/><rect x="1" y="2" width="1" height="1" fill="#F97316"/><rect x="2" y="2" width="2" height="1" fill="#EF4444"/><rect x="8" y="2" width="2" height="1" fill="#F97316"/><rect x="10" y="2" width="1" height="1" fill="#FACC15"/><rect x="11" y="2" width="1" height="1" fill="#F97316"/>
+      <rect x="2" y="3" width="1" height="1" fill="#F97316"/><rect x="3" y="3" width="1" height="1" fill="#EF4444"/><rect x="8" y="3" width="1" height="1" fill="#F97316"/><rect x="9" y="3" width="1" height="1" fill="#FACC15"/>
+      <rect x="2" y="4" width="1" height="1" fill="#EF4444"/><rect x="3" y="4" width="1" height="1" fill="#F97316"/><rect x="8" y="4" width="1" height="1" fill="#FACC15"/><rect x="9" y="4" width="1" height="1" fill="#F97316"/>
+      <rect x="2" y="5" width="2" height="1" fill="#EF4444"/><rect x="4" y="5" width="3" height="1" fill="#F97316"/><rect x="7" y="5" width="2" height="1" fill="#FACC15"/><rect x="9" y="5" width="1" height="1" fill="#F97316"/>
+      <rect x="2" y="6" width="3" height="1" fill="#EF4444"/><rect x="5" y="6" width="3" height="1" fill="#F97316"/><rect x="8" y="6" width="2" height="1" fill="#FACC15"/>
+      <rect x="2" y="7" width="1" height="1" fill="#EF4444"/><rect x="3" y="7" width="1" height="1" fill="#F97316"/><rect x="8" y="7" width="1" height="1" fill="#F97316"/><rect x="9" y="7" width="1" height="1" fill="#FACC15"/>
+      <rect x="2" y="8" width="1" height="1" fill="#F97316"/><rect x="3" y="8" width="1" height="1" fill="#EF4444"/><rect x="8" y="8" width="1" height="1" fill="#F97316"/><rect x="9" y="8" width="1" height="1" fill="#FACC15"/>
+      <rect x="0" y="9" width="1" height="1" fill="#EF4444"/><rect x="1" y="9" width="1" height="1" fill="#F97316"/><rect x="2" y="9" width="2" height="1" fill="#EF4444"/><rect x="8" y="9" width="2" height="1" fill="#F97316"/><rect x="10" y="9" width="1" height="1" fill="#FACC15"/><rect x="11" y="9" width="1" height="1" fill="#F97316"/>
+      <rect x="0" y="10" width="1" height="1" fill="#EF4444"/><rect x="1" y="10" width="1" height="1" fill="#F97316"/><rect x="2" y="10" width="2" height="1" fill="#EF4444"/><rect x="8" y="10" width="2" height="1" fill="#F97316"/><rect x="10" y="10" width="1" height="1" fill="#FACC15"/><rect x="11" y="10" width="1" height="1" fill="#F97316"/>
+      <rect x="0" y="11" width="2" height="1" fill="#EF4444"/><rect x="10" y="11" width="2" height="1" fill="#F97316"/>
+    </svg>
+    <span>Uta · Hayula AI Lab</span>
+  </div>
   <div class="links">
     <a href="#overview">Overview</a>
     <a href="#features">Features</a>
@@ -94,7 +122,7 @@ footer a{color:var(--text2)}
 
 <!-- Hero -->
 <h1><span class="grad">Uta</span> v7 — Universal Task Agent</h1>
-<p class="subtitle">Open-source AI coding environment. Run <strong>any task</strong> in <strong>any mode</strong> — CLI, TUI, Web GUI, desktop app, Telegram bot, or background daemon.</p>
+<p class="subtitle">Sovereign, local-first AI coding environment by Hayula AI Lab. Run <strong>any task</strong> in <strong>any mode</strong> — CLI, TUI, Web GUI, desktop app, Telegram bot, or background daemon.</p>
 
 <div class="tagline">
   ✦ "Run anything — no install needed if <code>uta</code> is in PATH" ✦
