@@ -53,11 +53,13 @@ class _DDGParser(HTMLParser):
 
 
 class _TextExtractor(HTMLParser):
-    SKIP = {"script", "style", "noscript", "svg", "head", "template"}
+    BASE_SKIP = {"script", "style", "noscript", "svg", "head", "template", "iframe"}
+    CHROME_SKIP = {"nav", "header", "footer", "aside"}
     BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "pre"}
 
-    def __init__(self):
+    def __init__(self, strip_chrome: bool = True):
         super().__init__(convert_charrefs=True)
+        self.skip_tags = self.BASE_SKIP | (self.CHROME_SKIP if strip_chrome else set())
         self.parts: list[str] = []
         self._skip = 0
         self.title = ""
@@ -66,7 +68,7 @@ class _TextExtractor(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "title":
             self._in_title = True
-        if tag in self.SKIP:
+        if tag in self.skip_tags:
             self._skip += 1
         elif tag in self.BLOCK:
             self.parts.append("\n")
@@ -74,7 +76,7 @@ class _TextExtractor(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
-        if tag in self.SKIP and self._skip:
+        if tag in self.skip_tags and self._skip:
             self._skip -= 1
 
     def handle_data(self, data):
@@ -90,9 +92,17 @@ class _TextExtractor(HTMLParser):
 
 
 def html_to_text(markup: str) -> tuple[str, str]:
-    p = _TextExtractor()
+    p = _TextExtractor(strip_chrome=True)
     p.feed(markup or "")
-    return p.title.strip(), p.text()
+    title, text = p.title.strip(), p.text()
+    if len(text) < 100 and markup:
+        # Fallback for sparse pages whose main copy sits inside header/aside/nav
+        p_full = _TextExtractor(strip_chrome=False)
+        p_full.feed(markup)
+        full_text = p_full.text()
+        if len(full_text) > len(text):
+            return (p_full.title.strip() or title), full_text
+    return title, text
 
 
 class WebTools:
@@ -134,32 +144,35 @@ class WebTools:
     def fetch(self, url: str, render_js: bool = False) -> str:
         """Fetch and extract readable text from a URL (set render_js=True to use Playwright)."""
         url = str(url or "").strip()
-        if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        clean_url, _frag = urllib.parse.urldefrag(url)
+        if urllib.parse.urlparse(clean_url).scheme not in ("http", "https"):
             return "fetch error: only http and https URLs are supported"
         if render_js and self.browser is not None:
-            out = self.browser.action(action="navigate", url=url, max_chars=8000)
+            out = self.browser.action(action="navigate", url=clean_url, max_chars=8000)
             if not out.startswith("Browser error:"):
                 return out
         if not requests:
             if self.browser is not None:
-                return self.browser.action(action="navigate", url=url, max_chars=8000)
+                return self.browser.action(action="navigate", url=clean_url, max_chars=8000)
             return "requests library not available"
         try:
-            r = requests.get(url, timeout=30, headers={"User-Agent": USER_AGENT})
+            r = requests.get(clean_url, timeout=30, headers={"User-Agent": USER_AGENT})
             if r.status_code >= 400:
-                return f"fetch error: HTTP {r.status_code} for {url}"
+                return f"fetch error: HTTP {r.status_code} for {clean_url}"
+            final_url = r.url or clean_url
             ctype = r.headers.get("content-type", "")
             if "html" in ctype or not ctype:
                 title, text = html_to_text(r.text)
                 if not text and self.browser is not None:
                     # Fallback to JS rendering for SPA/empty-body HTML when Playwright is available
-                    pw_out = self.browser.action(action="navigate", url=url, max_chars=8000)
+                    pw_out = self.browser.action(action="navigate", url=final_url, max_chars=8000)
                     if not pw_out.startswith("Browser error:"):
                         return pw_out
-                prefix = f"# {title}\n{url}\n\n" if title else f"{url}\n\n"
+                prefix = f"# {title}\n{final_url}\n\n" if title else f"{final_url}\n\n"
                 return (prefix + text)[:8000]
             if ctype.startswith("text/") or "json" in ctype or "xml" in ctype:
-                return r.text[:8000]
+                header = f"{final_url}\n\n" if final_url != clean_url else ""
+                return (header + r.text)[:8000]
             return f"fetch error: unsupported content-type {ctype}"
         except Exception as e:
             return f"fetch error: {e}"

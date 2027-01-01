@@ -755,6 +755,112 @@ except Exception as e:
     check(False, f"MemoryGuard / DeepResearch / Rich UI checks failed: {e}")
 print()
 
+# ── Loop guard, web research budget, HTML extraction, ~ expansion, CLI status ──
+try:
+    from core import _normalize_tool_sig
+    from tools.web import html_to_text
+    import uta as _uta_mod
+    import cli_screen as _cs_mod
+
+    # 1. URL fragment + host normalization
+    s1, f1 = _normalize_tool_sig("web_fetch", {"url": "https://Code.Claude.com/docs/en/settings.md#third-party"})
+    s2, f2 = _normalize_tool_sig("web_fetch", {"url": "https://code.claude.com/docs/en/settings.md"})
+    check(s1 == s2 and f1 is True and f2 is False,
+          "LoopGuard — normalizes URL case and strips #fragments for dedup")
+
+    # 2. Request-wide duplicate skip, web budget cap, and forced final synthesis
+    _old_cap = os.environ.get("UTA_MAX_WEB_CALLS")
+    os.environ["UTA_MAX_WEB_CALLS"] = "2"
+    try:
+        _lg_ag = Agent(cwd=Path(uta_dir), mode="allow", cfg=cfg)
+        _lg_ag.provider = "mock"
+        _lg_ag.model = "mock-model"
+        _lg_ag.client = object()
+        _script = [
+            ("", [{"id": "c1", "function": {"name": "web_fetch", "arguments": '{"url":"https://example.com/a"}'}}]),
+            ("", [{"id": "c2", "function": {"name": "web_fetch", "arguments": '{"url":"https://example.com/a#sec"}'}}]),
+            ("", [{"id": "c3", "function": {"name": "web_fetch", "arguments": '{"url":"https://example.com/b"}'}}]),
+            ("", [{"id": "c4", "function": {"name": "web_fetch", "arguments": '{"url":"https://example.com/c"}'}}]),
+            ("Final synthesized comparison.", []),
+        ]
+        _allow_flags = []
+        _fetched = []
+        def _fake_stream(stop_event=None, allow_tools=True):
+            _allow_flags.append(allow_tools)
+            txt, tcs = _script.pop(0)
+            if not allow_tools:
+                tcs = []
+            yield ("final", txt, tcs)
+        def _fake_call(tname, kw):
+            _fetched.append((tname, kw.get("url")))
+            return f"Fetched body for {kw.get('url')}"
+        _lg_ag._call_llm_stream = _fake_stream
+        _lg_ag._call_tool_kwargs = _fake_call
+        _evs = list(_lg_ag.run_events("compare uta with claude cli", reset=True))
+        _tool_results = [e["result"] for e in _evs if e.get("type") == "tool_result"]
+        _done = [e["content"] for e in _evs if e.get("type") == "done"]
+        check(len(_fetched) == 2, f"LoopGuard — executes only 2 unique web calls under cap=2 (got {len(_fetched)})")
+        check("[LOOP GUARD]" in _tool_results[1] and "#fragments" in _tool_results[1],
+              "LoopGuard — skips duplicate URL with #fragment immediately")
+        check("[RESEARCH BUDGET]" in _tool_results[2],
+              "LoopGuard — appends research budget nudge on final allowed web call")
+        check("[LOOP GUARD]" in _tool_results[3] and "budget" in _tool_results[3].lower(),
+              "LoopGuard — blocks web calls past budget")
+        check(_allow_flags[-1] is False and _done and "Final synthesized" in _done[-1],
+              "LoopGuard — disables tools to force synthesis after exhausted web budget")
+        check(_lg_ag._max_tool_result_chars("read") >= 6000 and _lg_ag._max_tool_result_chars("web_fetch") >= 6000,
+              "Core — read and web_fetch allow >= 6000 chars so facts.md and doc bodies stay intact")
+    finally:
+        if _old_cap is None:
+            os.environ.pop("UTA_MAX_WEB_CALLS", None)
+        else:
+            os.environ["UTA_MAX_WEB_CALLS"] = _old_cap
+
+    # 3. HTML chrome stripping + sparse fallback
+    _doc_html = (
+        "<html><head><title>Docs</title></head><body>"
+        "<nav>Sidebar Link 1 Sidebar Link 2 Menu</nav>"
+        "<header>Top Banner Sign In</header>"
+        "<main><h1>Claude Code</h1><p>" + ("Real documentation body content. " * 10) + "</p></main>"
+        "<footer>Copyright Footer</footer>"
+        "</body></html>"
+    )
+    _t, _body = html_to_text(_doc_html)
+    check(_t == "Docs" and "Real documentation body content" in _body and "Sidebar Link 1" not in _body and "Copyright Footer" not in _body,
+          "WebTools — html_to_text strips nav/header/footer chrome while keeping main content")
+    _, _sparse = html_to_text("<html><body><header>Minimal Page Title</header></body></html>")
+    check("Minimal Page Title" in _sparse,
+          "WebTools — html_to_text falls back cleanly on sparse pages")
+
+    # 4. FileTools ~ expansion
+    _ft = FileTools(Path(uta_dir), ag.perm, cfg)
+    check(_ft._p("~/.uta/test_probe") == Path.home() / ".uta" / "test_probe",
+          "FileTools — _p() expands leading ~ to home directory")
+
+    # 5. CLI tool result classification & live status provider
+    check(_uta_mod._classify_tool_result("fetch error: HTTP 404 for https://x") == ("error", "HTTP 404"),
+          "CLI — classifies fetch HTTP 404 as error with status code")
+    check(_uta_mod._classify_tool_result("NOT FOUND: ~/.uta/x") == ("error", "not found"),
+          "CLI — classifies NOT FOUND as error")
+    check(_uta_mod._classify_tool_result("[LOOP GUARD] Web research budget (8 calls) reached") == ("skipped", "budget limit"),
+          "CLI — classifies loop guard budget skip as warning")
+    check(_uta_mod._classify_tool_result("Normal output") == ("ok", ""),
+          "CLI — classifies normal tool output as ok")
+
+    _buf_out = []
+    _ps = _cs_mod.PinnedScreen([], arabic_fix=False)
+    _ps._size = lambda: (24, 80)
+    _ps._w = lambda s: _buf_out.append(s)
+    _ps.status = "static 0s"
+    _ps.set_status_provider(lambda: "live 42s")
+    _ps._draw_footer()
+    _rendered_footer = "".join(_buf_out)
+    check("live 42s" in _rendered_footer and "static 0s" not in _rendered_footer,
+          "CLI screen — _draw_footer renders live status provider output")
+except Exception as e:
+    check(False, f"LoopGuard / Web / CLI regression checks failed: {e}")
+print()
+
 # ── Summary ──
 print("=" * 50)
 if errors == 0:

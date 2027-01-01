@@ -330,6 +330,33 @@ def _run_web_api(a, uta_dir, python):
             api_proc.kill()
 
 
+def _classify_tool_result(res_txt: str) -> tuple[str, str]:
+    """Classify a tool output string into (status, short_reason).
+
+    status is one of: 'ok', 'skipped', 'error'.
+    """
+    txt = (res_txt or "").strip()
+    if txt.startswith("[LOOP GUARD]"):
+        if "budget" in txt.lower():
+            return "skipped", "budget limit"
+        return "skipped", "duplicate"
+    if txt.startswith("NOT FOUND:"):
+        return "error", "not found"
+    if txt.startswith("IS DIR:"):
+        return "error", "is directory"
+    if txt.startswith(("[BLOCKED", "[SECURITY BLOCKED", "🛡️ BLOCKED")):
+        return "error", "blocked"
+    if txt.startswith("Command timed out"):
+        return "error", "timed out"
+    if txt.startswith(("fetch error:", "search error:", "Browser error:", "Error", "Tool error")):
+        import re as _re
+        m = _re.search(r"HTTP\s+(\d{3})", txt)
+        if m:
+            return "error", f"HTTP {m.group(1)}"
+        return "error", "failed"
+    return "ok", ""
+
+
 def main():
     import argparse
     import arabic_terminal
@@ -1244,9 +1271,15 @@ def main():
                     res_txt = str(ev.get("result") or "")
                     summary = str(ev.get("summary") or f"Completed {ev.get('name', 'tool')}")
                     dur = float(ev.get("duration") or 0.0)
-                    failed = res_txt.startswith(("Error", "Tool error", "[BLOCKED", "Command timed out"))
-                    mark = "\x1b[31m✗\x1b[0m" if failed else "\x1b[32m✓\x1b[0m"
-                    print(f"  {mark} \x1b[90m{summary} ({dur:.1f}s)\x1b[0m")
+                    status, reason = _classify_tool_result(res_txt)
+                    if status == "error":
+                        mark = "\x1b[31m✗\x1b[0m"
+                    elif status == "skipped":
+                        mark = "\x1b[33m⚠\x1b[0m"
+                    else:
+                        mark = "\x1b[32m✓\x1b[0m"
+                    meta = f"{reason}, {dur:.1f}s" if reason else f"{dur:.1f}s"
+                    print(f"  {mark} \x1b[90m{summary} ({meta})\x1b[0m")
                 elif et == "done":
                     _clear_act()
                     final_text = str(ev.get("content") or "")
@@ -1320,12 +1353,12 @@ def main():
             classic_ar_wrap._enabled = _arabic_on
             sys.stdout = classic_ar_wrap
 
-        def _titles():
+        def _titles(live: bool = False):
             title = f"({ag.provider}/{ag.model}) — {cwd.name}"
             home = str(Path.home())
             where = "~" + str(cwd)[len(home):] if str(cwd).startswith(home) else str(cwd)
             parts = [f"{ag.provider}/{ag.model}"]
-            ctx = _ctx_text(short=True)
+            ctx = _ctx_text(short=True, live=live)
             if ctx:
                 parts.append(ctx)
             parts.append(f"⏱ {_fmt_dur(time.time() - ag.cost.start_time)}")
@@ -1349,9 +1382,12 @@ def main():
             h, m = divmod(m, 60)
             return f"{h}h {m:02d}m"
 
-        def _ctx_text(short: bool = False) -> str:
+        def _ctx_text(short: bool = False, live: bool = False) -> str:
             used = ag.context_tokens() if len(ag.msg) > 1 else 0
-            win = ag.context_window()
+            if live:
+                win = ag.__dict__.get("_ctx_cache", {}).get((ag.provider, ag.model))
+            else:
+                win = ag.context_window()
             if not used and not short:
                 return f"context empty{f' / {_k(win)}' if win else ''}"
             if not used:
@@ -1438,6 +1474,7 @@ def main():
         if screen:
             ag.perm.on_approve = _screen_approve
             t_title, t_status = _titles()
+            screen.set_status_provider(lambda: _titles(live=True)[1])
             screen.start(t_title, "Ask me anything, or tell me what to build. Type / for commands.", t_status)
         else:
             _print_welcome(ag)

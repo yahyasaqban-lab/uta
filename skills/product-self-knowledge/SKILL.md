@@ -9,9 +9,9 @@ description: Answer questions about Uta and Hayula Labs products, models and age
 ## Steps
 
 1. Read `references/facts.md`.
-2. For anything that changes (version, price, status, availability), check the live source: release page, repository tag, status endpoint or config.
+2. For anything that changes (version, price, status, availability) or when comparing with another tool, do a **bounded** live check: at most **1–2 targeted searches and 2–3 authoritative pages** (e.g., official overview + pricing). Do not chase endless documentation sub-pages or re-fetch URLs with `#fragment` anchors.
 3. If sources disagree, the running system wins, then the repository, then the docs, then marketing. Report the mismatch.
-4. Answer, with the version and date it was verified.
+4. Answer concisely with what you verified (version and verified date) and clearly note any competitor detail you could not confirm within that budget.
 
 ## If the answer is not there
 

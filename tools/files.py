@@ -82,7 +82,7 @@ class FileTools:
         self.history = FileHistory(cwd, cfg)
 
     def _p(self, p: str) -> Path:
-        pt = Path(p)
+        pt = Path(p).expanduser()
         return pt if pt.is_absolute() else (self.cwd / pt)
 
     def _rel(self, p: Path) -> str:

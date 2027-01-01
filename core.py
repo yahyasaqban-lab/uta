@@ -8,7 +8,7 @@ The main agent loop coordinating:
 - Memory, Plan, and Config integration
 """
 
-import json, os, re, sys, time
+import json, os, re, sys, time, urllib.parse
 from pathlib import Path
 
 # Optional OpenAI SDK (auto-installs if online, graceful fallback if offline)
@@ -37,6 +37,43 @@ def _content_text(content) -> str:
     if isinstance(content, list):
         return "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict) and b.get("type") == "text")
     return str(content or "")
+
+
+def _normalize_tool_sig(tname: str, kwargs: dict) -> tuple[str, bool]:
+    """Build a canonical signature for loop/duplicate detection.
+
+    Returns (signature, had_url_fragment). Strips URL #fragments (ignored by HTTP)
+    and normalizes search whitespace/case and ~ paths so alternating or lightly
+    varied retries are caught reliably.
+    """
+    norm = dict(kwargs or {})
+    had_frag = False
+    if tname in ("web_fetch", "fetch"):
+        for key in ("url", "u"):
+            if key in norm and isinstance(norm[key], str):
+                raw = norm[key].strip()
+                clean, frag = urllib.parse.urldefrag(raw)
+                had_frag = bool(frag)
+                parsed = urllib.parse.urlparse(clean)
+                if parsed.scheme and parsed.netloc:
+                    clean = urllib.parse.urlunparse((
+                        parsed.scheme.lower(),
+                        parsed.netloc.lower(),
+                        parsed.path,
+                        parsed.params,
+                        parsed.query,
+                        "",
+                    ))
+                norm[key] = clean
+    elif tname in ("web_search", "search"):
+        for key in ("q", "query"):
+            if key in norm and isinstance(norm[key], str):
+                norm[key] = " ".join(norm[key].lower().split())
+    elif tname == "read":
+        for key in ("p", "path"):
+            if key in norm and isinstance(norm[key], str):
+                norm[key] = str(Path(norm[key]).expanduser())
+    return f"{tname}:{json.dumps(norm, sort_keys=True, ensure_ascii=False)}", had_frag
 
 
 def describe_tool_action(name: str, args: dict | str | None) -> tuple[str, str]:
@@ -588,6 +625,69 @@ TOOL: toolName("arg1", "arg2")"""
         self.msg.append({"role": "user", "content": user_content})
         _last_tool_sig = ""
         _repeat_count = 0
+        _seen_calls: dict[str, int] = {}
+        _web_calls = 0
+        _max_web_calls = int(os.environ.get("UTA_MAX_WEB_CALLS", str(self.cfg.get("max_web_calls", 8))))
+        _consecutive_guard_turns = 0
+        _force_final_answer = False
+
+        def _check_loop_and_budget(tname: str, kwargs: dict) -> tuple[str | None, bool, bool]:
+            """Return (guard_message_or_None, append_budget_nudge, budget_exhausted)."""
+            nonlocal _last_tool_sig, _repeat_count, _web_calls
+            sig, had_frag = _normalize_tool_sig(tname, kwargs)
+            if tname in ("write", "edit", "bash"):
+                # Mutating actions may change file contents; allow re-reading afterward
+                for k in [k for k in _seen_calls if k.startswith("read:")]:
+                    _seen_calls.pop(k, None)
+            if tname in ("web_fetch", "fetch", "web_search", "search"):
+                if _seen_calls.get(sig, 0) >= 1:
+                    _seen_calls[sig] += 1
+                    frag_note = "URL #fragments are ignored by HTTP; " if had_frag else ""
+                    return (
+                        f"[LOOP GUARD] Skipped duplicate {tname} call ({frag_note}already fetched in this request). "
+                        f"Use the earlier result, try a different target, or answer the user now.",
+                        False,
+                        _max_web_calls > 0 and _web_calls >= _max_web_calls,
+                    )
+                if _max_web_calls > 0 and _web_calls >= _max_web_calls:
+                    return (
+                        f"[LOOP GUARD] Web research budget ({_max_web_calls} calls) reached for this request. "
+                        f"Do not make more web_search/web_fetch calls — synthesize your final answer now using "
+                        f"the information gathered so far (and note anything unverified).",
+                        False,
+                        True,
+                    )
+                _web_calls += 1
+                _seen_calls[sig] = 1
+                _last_tool_sig = sig
+                _repeat_count = 1
+                return None, (_max_web_calls > 0 and _web_calls == _max_web_calls), False
+            if tname in ("use_skill", "read", "glob"):
+                if _seen_calls.get(sig, 0) >= 2:
+                    _seen_calls[sig] += 1
+                    return (
+                        f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_seen_calls[sig]}x). "
+                        f"Use the earlier result or answer the user with what you already have.",
+                        False,
+                        False,
+                    )
+                _seen_calls[sig] = _seen_calls.get(sig, 0) + 1
+                _last_tool_sig = sig
+                _repeat_count = _seen_calls[sig]
+                return None, False, False
+            if sig == _last_tool_sig:
+                _repeat_count += 1
+            else:
+                _last_tool_sig = sig
+                _repeat_count = 1
+            if _repeat_count >= 3:
+                return (
+                    f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_repeat_count}x). "
+                    f"Try a different URL/query/tool or answer the user with what you already have.",
+                    False,
+                    False,
+                )
+            return None, False, False
 
         for turn in range(self.max_turns):
             if stop_event is not None and stop_event.is_set():
@@ -635,7 +735,10 @@ TOOL: toolName("arg1", "arg2")"""
                         emitted_stream = True
                         yield {"type": "stream", "content": resp}
                 else:
-                    for item in self._call_llm_stream(stop_event=stop_event):
+                    for item in self._call_llm_stream(
+                        stop_event=stop_event,
+                        allow_tools=not _force_final_answer,
+                    ):
                         if item[0] == "token":
                             if not emitted_stream:
                                 yield {"type": "status", "phase": "streaming", "text": ""}
@@ -659,6 +762,8 @@ TOOL: toolName("arg1", "arg2")"""
                     "content": resp or "",
                     "tool_calls": native_tool_calls,
                 })
+                turn_guarded = 0
+                turn_budget_exhausted = False
                 for tc in native_tool_calls:
                     fn_info = tc.get("function", {})
                     tname = fn_info.get("name", "")
@@ -685,18 +790,16 @@ TOOL: toolName("arg1", "arg2")"""
                     if verdict.rewrite:
                         kwargs = verdict.rewrite
                     hook_results = list(verdict.messages)
+                    budget_nudge = False
                     if not verdict.allow or verdict.halt:
                         reason = verdict.deny_reason or verdict.halt_reason or "blocked by hook"
                         result = f"[BLOCKED by hook] {reason}"
                     else:
-                        sig = f"{tname}:{json.dumps(kwargs, sort_keys=True, ensure_ascii=False)}"
-                        if sig == _last_tool_sig:
-                            _repeat_count += 1
-                        else:
-                            _last_tool_sig = sig
-                            _repeat_count = 1
-                        if _repeat_count >= 3:
-                            result = f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_repeat_count}x). Try a different URL/query/tool or answer the user with what you already have."
+                        guard_msg, budget_nudge, exhausted = _check_loop_and_budget(tname, kwargs)
+                        if guard_msg is not None:
+                            result = guard_msg
+                            turn_guarded += 1
+                            turn_budget_exhausted = turn_budget_exhausted or exhausted
                         else:
                             result = ""
                             for kind, payload in self._run_tool_streaming(
@@ -714,8 +817,14 @@ TOOL: toolName("arg1", "arg2")"""
                         hook_results.extend(post_v.messages)
 
                     result = self.siyaq.compress_tool_output(tname, result)
-                    max_rtxt = 6000 if tname == "deep_research" else 2000
+                    max_rtxt = self._max_tool_result_chars(tname)
                     rtxt = result[:max_rtxt] + ("..." if len(result) > max_rtxt else "")
+                    if budget_nudge:
+                        rtxt += (
+                            f"\n\n[RESEARCH BUDGET] You have used {_web_calls}/{_max_web_calls} web calls "
+                            f"for this request. Stop searching/fetching and synthesize your final answer now "
+                            f"using the information gathered so far."
+                        )
                     yield {
                         "type": "tool_result",
                         "id": tc_id,
@@ -732,6 +841,12 @@ TOOL: toolName("arg1", "arg2")"""
                         "tool_call_id": tc_id,
                         "content": tool_content,
                     })
+                if turn_guarded == len(native_tool_calls):
+                    _consecutive_guard_turns += 1
+                    if _consecutive_guard_turns >= 2 or turn_budget_exhausted:
+                        _force_final_answer = True
+                else:
+                    _consecutive_guard_turns = 0
                 self._maybe_compact(turn)
                 continue
 
@@ -748,10 +863,12 @@ TOOL: toolName("arg1", "arg2")"""
                 return
 
             # 3. Fallback: parse <tool_call>...</tool_call> or TOOL: name(...)
-            xml_calls = self._extract_xml_tool_calls(resp)
+            xml_calls = [] if _force_final_answer else self._extract_xml_tool_calls(resp)
             if xml_calls:
                 self.msg.append({"role": "assistant", "content": resp})
                 combined = []
+                turn_guarded = 0
+                turn_budget_exhausted = False
                 for idx, (tname, kwargs) in enumerate(xml_calls):
                     tc_id = f"xml_{self.turn_count}_{idx}"
                     args_preview = json.dumps(kwargs, ensure_ascii=False)[:120]
@@ -770,18 +887,16 @@ TOOL: toolName("arg1", "arg2")"""
                     if verdict.rewrite:
                         kwargs = verdict.rewrite
                     hook_results = list(verdict.messages)
+                    budget_nudge = False
                     if not verdict.allow or verdict.halt:
                         reason = verdict.deny_reason or verdict.halt_reason or "blocked by hook"
                         result = f"[BLOCKED by hook] {reason}"
                     else:
-                        sig = f"{tname}:{json.dumps(kwargs, sort_keys=True, ensure_ascii=False)}"
-                        if sig == _last_tool_sig:
-                            _repeat_count += 1
-                        else:
-                            _last_tool_sig = sig
-                            _repeat_count = 1
-                        if _repeat_count >= 3:
-                            result = f"[LOOP GUARD] Skipped repeated identical call to {tname} ({_repeat_count}x). Try a different URL/query/tool or answer the user with what you already have."
+                        guard_msg, budget_nudge, exhausted = _check_loop_and_budget(tname, kwargs)
+                        if guard_msg is not None:
+                            result = guard_msg
+                            turn_guarded += 1
+                            turn_budget_exhausted = turn_budget_exhausted or exhausted
                         else:
                             result = ""
                             for kind, payload in self._run_tool_streaming(
@@ -797,8 +912,14 @@ TOOL: toolName("arg1", "arg2")"""
                         post_v, result = self.hooks.post(tname, file_path, result)
                         hook_results.extend(post_v.messages)
                     result = self.siyaq.compress_tool_output(tname, result)
-                    max_rtxt = 6000 if tname == "deep_research" else 1500
+                    max_rtxt = self._max_tool_result_chars(tname)
                     rtxt = result[:max_rtxt] + ("..." if len(result) > max_rtxt else "")
+                    if budget_nudge:
+                        rtxt += (
+                            f"\n\n[RESEARCH BUDGET] You have used {_web_calls}/{_max_web_calls} web calls "
+                            f"for this request. Stop searching/fetching and synthesize your final answer now "
+                            f"using the information gathered so far."
+                        )
                     yield {
                         "type": "tool_result",
                         "id": tc_id,
@@ -809,11 +930,17 @@ TOOL: toolName("arg1", "arg2")"""
                         "summary": done_act,
                     }
                     combined.append(f"<tool_{idx+1}> {tname}({args_preview})\n{rtxt}\n</tool_{idx+1}>")
+                if turn_guarded == len(xml_calls):
+                    _consecutive_guard_turns += 1
+                    if _consecutive_guard_turns >= 2 or turn_budget_exhausted:
+                        _force_final_answer = True
+                else:
+                    _consecutive_guard_turns = 0
                 self.msg.append({"role": "user", "content": "\n".join(combined)})
                 self._maybe_compact(turn)
                 continue
 
-            results = self._do_tools(resp)
+            results = [] if _force_final_answer else self._do_tools(resp)
             if results:
                 combined = ""
                 for i, (tool_str, tool_result, hook_results) in enumerate(results):
@@ -829,7 +956,7 @@ TOOL: toolName("arg1", "arg2")"""
                         "summary": done_act,
                     }
                     tool_result = self.siyaq.compress_tool_output(tname, tool_result)
-                    max_rtxt = 6000 if tname == "deep_research" else 1500
+                    max_rtxt = self._max_tool_result_chars(tname)
                     rtxt = tool_result[:max_rtxt] + ("..." if len(tool_result) > max_rtxt else "")
                     yield {
                         "type": "tool_result",
@@ -857,7 +984,17 @@ TOOL: toolName("arg1", "arg2")"""
         yield {"type": "done", "content": f"Max turns reached.\n{self.cost.summary()}",
                "model": self.model, "provider": self.provider, "cost": self.cost.summary()}
 
-    def _call_llm_stream(self, stop_event=None):
+    def _max_tool_result_chars(self, tname: str) -> int:
+        """Per-tool output budget scaled to the active model's context window."""
+        win = self.context_window()
+        tight = bool(win and win <= 8192)
+        if tname == "deep_research":
+            return 4000 if tight else 8000
+        if tname in ("web_fetch", "fetch", "read", "use_skill"):
+            return 2500 if tight else 6000
+        return 1500 if tight else 2500
+
+    def _call_llm_stream(self, stop_event=None, allow_tools: bool = True):
         """Stream LLM tokens live with native tools, falling back cleanly for local models."""
         kwargs = {
             "model": self.model,
@@ -867,7 +1004,7 @@ TOOL: toolName("arg1", "arg2")"""
             "timeout": 120,
             "stream": True,
         }
-        if self._use_native_tools:
+        if self._use_native_tools and allow_tools:
             tools = self.tools.get_openai_tools()
             if tools:
                 kwargs["tools"] = tools

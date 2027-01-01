@@ -201,6 +201,7 @@ class PinnedScreen:
         self.title = ""
         self.subtitle = ""
         self.status = ""
+        self._status_provider = None
         self.busy = False
         self.activity = ""
         self.activity_detail = ""
@@ -459,6 +460,10 @@ class PinnedScreen:
                 self._draw_footer()
                 self._w("\x1b8")
                 self._flush()
+
+    def set_status_provider(self, fn):
+        """Register a fast, non-blocking callable returning the live footer status line."""
+        self._status_provider = fn
 
     def set_busy(self, busy: bool):
         self.busy = busy
@@ -773,7 +778,15 @@ class PinnedScreen:
             note = f"↑ {self.scroll} lines up · PgUp/PgDn scroll · Esc or End to jump back"
             self._w(f"\x1b[{r};1H\x1b[2K  \x1b[33m{_fit(note, cols - 3)}{RESET}")
         else:
-            self._w(f"\x1b[{r};1H\x1b[2K  {DIM}{_fit(self.status, cols - 3)}{RESET}")
+            status_txt = self.status
+            if self._status_provider is not None:
+                try:
+                    live = self._status_provider()
+                    if live:
+                        status_txt = live
+                except Exception:
+                    pass
+            self._w(f"\x1b[{r};1H\x1b[2K  {DIM}{_fit(status_txt, cols - 3)}{RESET}")
         self._w("\x1b[?7h")
         self._footer_drawn = self._footer_rows()
         return (input_row, caret_col) if caret_col else None
