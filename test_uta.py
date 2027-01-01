@@ -857,6 +857,18 @@ try:
     _rendered_footer = "".join(_buf_out)
     check("live 42s" in _rendered_footer and "static 0s" not in _rendered_footer,
           "CLI screen — _draw_footer renders live status provider output")
+
+    # 6. Hayula Khayal bundled skill & scripts
+    _kh_dir = Path(uta_dir) / "skills" / "hayula-khayal"
+    _kh_doc = ag.tools.skill_tools.use_skill("hayula-khayal")
+    check("Hayula Khayal" in _kh_doc and "scripts/khayal_runner.py" in _kh_doc and "scripts/mcp-blender-bridge.sh" in _kh_doc,
+          "Skills — use_skill('hayula-khayal') loads bundled runner & MCP bridge")
+    _kh_leaks = [
+        str(p.relative_to(_kh_dir))
+        for p in _kh_dir.rglob("*")
+        if p.is_file() and re.search(r"\br0g\b|\by7\b|/home/r0g|/data/tools|pef…0\.18", p.read_text(encoding="utf-8", errors="ignore"))
+    ]
+    check(not _kh_leaks, f"Skills — hayula-khayal contains zero leaked personal hostnames ({_kh_leaks or 'clean'})")
 except Exception as e:
     check(False, f"LoopGuard / Web / CLI regression checks failed: {e}")
 print()
